@@ -1,0 +1,77 @@
+{
+  "captured_at": "2026-11-20T11:10:59",
+  "device_descriptor": "12 01 00 02 ef 02 01 40 7e 05 69 20 01 01 01 02 03 01",
+  "config_descriptor": "09 02 50 00 02 01 04 c0 fa 08 0b 00 01 03 00 00 00 09 04 00 00 02 03 00 00 05 09 21 11 01 00 01 22 61 00 07 05 81 03 40 00 04 07 05 01 03 40 00 04 08 0b 01 01 ff 00 00 00 09 04 01 00 02 ff 00 00 06 07 05 02 02 40 00 00 07 05 82 02 40 00 00",
+  "interfaces": [
+    {
+      "number": 0,
+      "alt": 0,
+      "class": 3,
+      "subclass": 0,
+      "protocol": 0,
+      "endpoints": [
+        {
+          "address": "0x81",
+          "type": "interrupt",
+          "max_packet": 64,
+          "interval": 4
+        },
+        {
+          "address": "0x01",
+          "type": "interrupt",
+          "max_packet": 64,
+          "interval": 4
+        }
+      ],
+      "class_descriptors": [
+        "09 21 11 01 00 01 22 61 00",
+        "08 0b 01 01 ff 00 00 00"
+      ]
+    },
+    {
+      "number": 1,
+      "alt": 0,
+      "class": 255,
+      "subclass": 0,
+      "protocol": 0,
+      "endpoints": [
+        {
+          "address": "0x02",
+          "type": "bulk",
+          "max_packet": 64,
+          "interval": 0
+        },
+        {
+          "address": "0x82",
+          "type": "bulk",
+          "max_packet": 64,
+          "interval": 0
+        }
+      ],
+      "class_descriptors": []
+    }
+  ],
+  "strings": {
+    "manufacturer": "Nintendo",
+    "product": "Pro Controller",
+    "serial": "<redacted>"
+  },
+  "msos10_compat_id": "40 00 00 00 00 01 04 00 02 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+  "hid_report_descriptor": "05 01 09 05 a1 01 85 05 05 ff 09 01 15 00 26 ff 00 95 3f 75 08 81 02 85 09 09 01 95 02 81 02 05 09 19 01 29 15 25 01 95 15 75 01 81 02 95 01 75 03 81 03 05 01 09 01 a1 00 09 30 09 31 09 33 09 35 26 ff 0f 95 04 75 0c 81 02 c0 05 ff 09 02 26 ff 00 95 34 75 08 81 02 85 02 09 01 95 3f 91 02 c0",
+  "firmware": {
+    "version": "1.1.5",
+    "type": "Pro Controller",
+    "bt_patch": "12.0.0"
+  },
+  "flash_blocks": {
+    "0x013000": "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 7e 05 69 20 01 06 01 23 23 23 a0 a0 a0 e6 e6 e6 32 32 32 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x013040": "5b 80 e3 41 5d 74 13 bc 8e 4e 7b bb 02 5d a3 bb ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x013080": "01 ad d9 9a 55 56 65 a0 00 0a a0 00 0a e2 20 0e e2 20 0e 9a ad d9 9a ad d9 0a a5 50 0a a5 50 2f f6 62 2f f6 62 0a ff ff b9 87 85 61 d6 5f 3b 46 62 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x0130c0": "01 ad d9 9a 55 56 65 a0 00 0a a0 00 0a e2 20 0e e2 20 0e 9a ad d9 9a ad d9 0a a5 50 0a a5 50 2f f6 62 2f f6 62 0a ff ff 65 18 81 fa f5 64 4f 66 66 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x013100": "00 00 00 00 00 00 00 00 00 00 00 00 30 f4 cc 3d a4 0e 75 3d 42 24 20 41 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x1fc000": "ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x1fc040": "ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x1fc060": "ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff",
+    "0x1fc080": "ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  }
+}

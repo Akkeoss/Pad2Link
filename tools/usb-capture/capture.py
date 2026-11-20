@@ -239,7 +239,11 @@ class Capture:
             vendor_code = desc[16]
             self.note(f"MS OS 1.0 : présent (vendor code 0x{vendor_code:02x})")
             try:
-                compat = bytes(self.dev.ctrl_transfer(0xC0, vendor_code, 0, 0x04, 0x28))
+                # Read the 16-byte header first: dwLength covers every function section.
+                compat = bytes(self.dev.ctrl_transfer(0xC0, vendor_code, 0, 0x04, 0x10))
+                total = int.from_bytes(compat[0:4], "little") if len(compat) >= 4 else 0
+                if total > len(compat):
+                    compat = bytes(self.dev.ctrl_transfer(0xC0, vendor_code, 0, 0x04, total))
                 self.save_bin("msos10_compat_id.bin", compat)
                 self.data["msos10_compat_id"] = hx(compat)
             except usb.core.USBError as e:
