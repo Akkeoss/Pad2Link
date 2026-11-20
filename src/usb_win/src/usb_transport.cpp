@@ -166,6 +166,21 @@ public:
         return write_hid(report);
     }
 
+    bool rumble_report(proto::ByteSpan usb_report) override {
+        std::vector<std::uint8_t> report(usb_report.begin(), usb_report.end());
+        report.resize(output_length_, 0);  // HID writes must be exactly OutputReportByteLength
+        if (report.empty() || report[0] != proto::report_id::kRumbleOutput) {
+            set_error("not a rumble output report");
+            return false;
+        }
+        std::lock_guard lock(hid_write_mutex_);
+        return write_hid(report);
+    }
+
+    bool switch_input_report(std::uint8_t report_id) override {
+        return transport::select_input_report(*this, report_id);
+    }
+
     bool start(transport::ReportHandler handler) override {
         if (reader_.joinable()) {
             return false;

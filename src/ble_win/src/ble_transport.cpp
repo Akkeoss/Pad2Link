@@ -176,50 +176,53 @@ public:
         return write(rumble_, report.data(), report.size(), "rumble write");
     }
 
-    bool start(transport::ReportHandler handler) override {
-        auto& input = input_channel_ == InputChannel::Unified05 ? input_unified_ : input_pro_;
-        if (!input) {
-            set_error("input report characteristic missing");
+    bool rumble_report(proto::ByteSpan usb_report) override {
+        if (!rumble_) {
+            set_error("rumble characteristic missing");
             return false;
         }
+        if (usb_report.size() < proto::kRumbleReportMinSize || usb_report[0] != proto::report_id::kRumbleOutput) {
+            set_error("not a rumble output report");
+            return false;
+        }
+        std::array<std::uint8_t, proto::kRumbleReportMinSize> report{};
+        std::copy_n(usb_report.begin(), report.size(), report.begin());
+        report[0] = 0x00;  // Bluetooth framing: no report ID
+        return write(rumble_, report.data(), report.size(), "rumble write");
+    }
+
+    bool switch_input_report(std::uint8_t report_id) override {
+        InputChannel channel{};
+        if (report_id == proto::report_id::kUnified) {
+            channel = InputChannel::Unified05;
+        } else if (report_id == proto::report_id::kPro) {
+            channel = InputChannel::Pro09;
+        } else {
+            set_error("unknown input report");
+            return false;
+        }
+        std::lock_guard lock(input_mutex_);
+        if (channel == input_channel_) {
+            return true;
+        }
+        const bool was_started = static_cast<bool>(input_);
+        stop_input();
+        input_channel_ = channel;
+        return !was_started || start_input();
+    }
+
+    bool start(transport::ReportHandler handler) override {
+        std::lock_guard lock(input_mutex_);
         if (input_) {
             return false;  // already started
         }
         handler_ = std::move(handler);
-        report_id_ = input_channel_ == InputChannel::Unified05 ? proto::report_id::kUnified : proto::report_id::kPro;
-        try {
-            if (input_channel_ == InputChannel::Pro09) {
-                enable_pro_report_rate(input);
-            }
-            input_token_ = input.ValueChanged(
-                [this](const Characteristic&, const GattValueChangedEventArgs& args) { on_input(args); });
-            std::string error;
-            if (!enable_notifications(input, error)) {
-                input.ValueChanged(input_token_);
-                set_error(error);
-                return false;
-            }
-            input_ = input;
-            return true;
-        } catch (const winrt::hresult_error& e) {
-            set_error(describe("cannot start input reports", e));
-            return false;
-        }
+        return start_input();
     }
 
     void stop() override {
-        if (!input_) {
-            return;
-        }
-        try {
-            input_.ValueChanged(input_token_);
-            input_.WriteClientCharacteristicConfigurationDescriptorAsync(
-                      GattClientCharacteristicConfigurationDescriptorValue::None)
-                .get();
-        } catch (const winrt::hresult_error&) {
-            // Disconnected: nothing to switch off.
-        }
-        input_ = nullptr;
+        std::lock_guard lock(input_mutex_);
+        stop_input();
     }
 
     bool connected() const noexcept override { return connected_.load(); }
@@ -330,17 +333,65 @@ private:
         }
     }
 
-    void on_input(const GattValueChangedEventArgs& args) {
+    // Subscribes to the characteristic of input_channel_. Caller holds input_mutex_.
+    bool start_input() {
+        auto& input = input_channel_ == InputChannel::Unified05 ? input_unified_ : input_pro_;
+        if (!input) {
+            set_error("input report characteristic missing");
+            return false;
+        }
+        const std::uint8_t report_id =
+            input_channel_ == InputChannel::Unified05 ? proto::report_id::kUnified : proto::report_id::kPro;
+        try {
+            if (input_channel_ == InputChannel::Pro09) {
+                enable_pro_report_rate(input);
+            }
+            // Each subscription carries its own report ID: a notification still in flight from
+            // the previous channel during a switch keeps its correct ID.
+            input_token_ = input.ValueChanged([this, report_id](const Characteristic&, const GattValueChangedEventArgs& args) {
+                on_input(args, report_id);
+            });
+            std::string error;
+            if (!enable_notifications(input, error)) {
+                input.ValueChanged(input_token_);
+                set_error(error);
+                return false;
+            }
+            input_ = input;
+            return true;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe("cannot start input reports", e));
+            return false;
+        }
+    }
+
+    // Caller holds input_mutex_.
+    void stop_input() {
+        if (!input_) {
+            return;
+        }
+        try {
+            input_.ValueChanged(input_token_);
+            input_.WriteClientCharacteristicConfigurationDescriptorAsync(
+                      GattClientCharacteristicConfigurationDescriptorValue::None)
+                .get();
+        } catch (const winrt::hresult_error&) {
+            // Disconnected: nothing to switch off.
+        }
+        input_ = nullptr;
+    }
+
+    void on_input(const GattValueChangedEventArgs& args, std::uint8_t report_id) {
         const auto received_at = transport::Clock::now();
         const auto value = args.CharacteristicValue();
-        input_buffer_.resize(value.Length() + 1);
-        input_buffer_[0] = report_id_;  // USB framing for every consumer
+        std::vector<std::uint8_t> report(value.Length() + 1);
+        report[0] = report_id;  // USB framing for every consumer
         if (value.Length() != 0) {
             winrt::Windows::Storage::Streams::DataReader::FromBuffer(value).ReadBytes(
-                winrt::array_view<std::uint8_t>(input_buffer_.data() + 1, input_buffer_.data() + input_buffer_.size()));
+                winrt::array_view<std::uint8_t>(report.data() + 1, report.data() + report.size()));
         }
         if (handler_) {
-            handler_(transport::InputReport{proto::ByteSpan(input_buffer_.data(), input_buffer_.size()), received_at});
+            handler_(transport::InputReport{proto::ByteSpan(report.data(), report.size()), received_at});
         }
     }
 
@@ -372,9 +423,8 @@ private:
     std::mutex rumble_mutex_;
     std::uint8_t rumble_sequence_ = 0;
 
+    std::mutex input_mutex_;  // start/stop/switch of the input subscription
     transport::ReportHandler handler_;
-    std::uint8_t report_id_ = 0;
-    std::vector<std::uint8_t> input_buffer_;  // notifications of one characteristic are serialised
     std::atomic<bool> connected_{false};
 
     mutable std::mutex error_mutex_;

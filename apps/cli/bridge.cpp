@@ -1,0 +1,216 @@
+// pad2link-cli bridge --ble: connects the controller over Bluetooth, exports the virtual USB
+// controller on 127.0.0.1, bridges them, and attaches the virtual controller with usbip-win2.
+// Steam, SDL and DirectInput then see a Switch 2 Pro Controller plugged over USB. Windows only.
+#include "bridge.hpp"
+
+#include <windows.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include "cli_util.hpp"
+#include "pad2link/ble_win/ble_transport.hpp"
+#include "pad2link/bridge/bridge.hpp"
+#include "pad2link/protocol/commands.hpp"
+#include "pad2link/transport/setup.hpp"
+#include "pad2link/usb_emu/server.hpp"
+#include "pad2link/usb_emu/switch2_device.hpp"
+#include "stop.hpp"
+
+namespace pad2link::cli {
+
+namespace {
+
+namespace proto = pad2link::protocol;
+using Clock = std::chrono::steady_clock;
+
+struct Options {
+    double scan_seconds = 120;
+    double seconds = 0;  // 0 = until Enter
+    unsigned long port = usb_emu::UsbipServer::kDefaultPort;
+    int player = 1;
+    bool attach = true;
+    bool align_others = false;
+    bool pro_report = true;  // start on report 0x09 (DirectInput); Steam switches to 0x05
+    bool trace = false;
+};
+
+bool parse(int argc, char** argv, Options& o) {
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--ble") {
+            continue;
+        } else if (arg == "--scan" && i + 1 < argc) {
+            o.scan_seconds = std::atof(argv[++i]);
+        } else if (arg == "--seconds" && i + 1 < argc) {
+            o.seconds = std::atof(argv[++i]);
+        } else if (arg == "--port" && i + 1 < argc) {
+            o.port = std::strtoul(argv[++i], nullptr, 10);
+        } else if (arg == "--player" && i + 1 < argc) {
+            o.player = std::atoi(argv[++i]);
+        } else if (arg == "--no-attach") {
+            o.attach = false;
+        } else if (arg == "--align-others") {
+            o.align_others = true;
+        } else if (arg == "--trace") {
+            o.trace = true;
+        } else if (arg == "--report" && i + 1 < argc) {
+            o.pro_report = std::string_view(argv[++i]) != "05";
+        } else {
+            return false;
+        }
+    }
+    return o.port > 0 && o.port <= 65535 && o.player >= 1 && o.player <= 8 && o.scan_seconds > 0;
+}
+
+// Runs usbip-win2's client to attach the virtual controller. Returns its exit code (0 = ok).
+int attach_with_usbip(unsigned long port, const std::string& bus_id) {
+    wchar_t program_files[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"ProgramFiles", program_files, MAX_PATH) == 0) {
+        wcscpy_s(program_files, L"C:\\Program Files");
+    }
+    const std::wstring exe = std::wstring(program_files) + L"\\USBip\\usbip.exe";
+    std::wstring command = L"\"" + exe + L"\" --tcp-port " + std::to_wstring(port) + L" attach -r 127.0.0.1 -b " +
+                           std::wstring(bus_id.begin(), bus_id.end()) + L" --once --receive-mode low-latency";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                        &startup, &process)) {
+        return -1;  // usbip-win2 not installed
+    }
+    WaitForSingleObject(process.hProcess, 180000);
+    DWORD code = 1;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return static_cast<int>(code);
+}
+
+}  // namespace
+
+int cmd_bridge_ble(int argc, char** argv) {
+    Options options;
+    if (!parse(argc, argv, options)) {
+        std::fprintf(stderr, "Usage: pad2link-cli bridge --ble [--scan N] [--seconds N] [--port N] [--player 1-8]\n"
+                             "                             [--report 05|09] [--align-others] [--trace] [--no-attach]\n");
+        return 2;
+    }
+    std::mutex print_mutex;
+    const auto started = Clock::now();
+    const auto elapsed = [&] { return std::chrono::duration<double>(Clock::now() - started).count(); };
+    const auto say = [&](const std::string& message) {
+        std::lock_guard lock(print_mutex);
+        std::printf("%8.3f s  %s\n", elapsed(), message.c_str());
+        std::fflush(stdout);
+    };
+
+    // 1. The controller over Bluetooth.
+    std::string error;
+    const auto adapter = ble_win::default_adapter(error);
+    if (!adapter) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    say("scanning: press any button on a paired controller, or its SYNC button");
+    const auto found = ble_win::scan_for_controller(
+        std::chrono::milliseconds(static_cast<long long>(options.scan_seconds * 1000)), adapter->address, error);
+    if (!found) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    auto ble = ble_win::connect_ble_transport(
+        found->address, options.pro_report ? ble_win::InputChannel::Pro09 : ble_win::InputChannel::Unified05, error);
+    if (!ble) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    say("controller " + format_address(found->address) + " connected over Bluetooth");
+    const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(options.player - 1)];
+    const auto init = transport::initialize_ble(*ble, pattern);
+    say("Bluetooth start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) + " commands answered");
+    ble->request_low_latency();
+    std::unique_ptr<ble_win::LinkAlignment> alignment;
+    if (options.align_others) {
+        alignment = ble_win::align_other_links(found->address, error);
+    }
+
+    // 2. The virtual controller and the bridge.
+    usb_emu::Switch2Device device;
+    bridge::Bridge bridge(*ble, device);
+    bridge.on_log(say);
+    bridge.set_trace(options.trace);
+    if (!bridge.start(error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    usb_emu::UsbipServer server(device, static_cast<std::uint16_t>(options.port));
+    server.on_log(say);
+    if (!server.start(error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    say("virtual controller exported on 127.0.0.1:" + std::to_string(options.port));
+    if (const auto interval = ble->connection_interval_ms()) {
+        char text[64];
+        std::snprintf(text, sizeof(text), "Bluetooth connection interval %.2f ms", *interval);
+        say(text);
+    }
+
+    // 3. Attach it with usbip-win2 (in the background: it can take a while).
+    std::thread attacher;
+    if (options.attach) {
+        attacher = std::thread([&] {
+            const int code = attach_with_usbip(options.port, device.exported().bus_id);
+            say(code == 0    ? "usbip-win2: virtual controller attached"
+                : code == -1 ? "usbip-win2 not found (C:\\Program Files\\USBip\\usbip.exe): attach it by hand"
+                             : "usbip-win2 attach failed (exit code " + std::to_string(code) + ")");
+        });
+    }
+
+    install_stop_requests();
+    say("bridge running (Enter to stop)");
+    auto next_status = Clock::now() + std::chrono::seconds(2);
+    std::size_t last_reports = 0;
+    auto last_status = Clock::now();
+    while (!stop_requested() && (options.seconds == 0 || elapsed() < options.seconds) && ble->connected()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        const auto now = Clock::now();
+        if (now >= next_status) {
+            const auto b = bridge.stats();
+            const auto s = server.stats();
+            const double hz = static_cast<double>(b.reports - last_reports) /
+                              std::chrono::duration<double>(now - last_status).count();
+            char text[256];
+            std::snprintf(text, sizeof(text),
+                          "%.1f Hz report 0x%02X | commands fwd %zu, cache %zu, local %zu, blocked %zu, fallback %zu | rumble %zu | "
+                          "USB IN %zu%s",
+                          hz, b.report_id, b.commands_forwarded, b.commands_cached, b.commands_local, b.commands_blocked,
+                          b.commands_unanswered, b.rumble, s.in_completed, server.client_attached() ? "" : " (not attached)");
+            say(text);
+            last_reports = b.reports;
+            last_status = now;
+            next_status = now + std::chrono::seconds(2);
+        }
+    }
+    if (!ble->connected()) {
+        say("controller disconnected: " + ble->last_error());
+    }
+    bridge.stop();
+    server.stop();  // usbip-win2 sees the connection close and detaches the virtual controller
+    if (attacher.joinable()) {
+        attacher.join();
+    }
+    alignment.reset();
+    say("bridge stopped");
+    return 0;
+}
+
+}  // namespace pad2link::cli

@@ -11,6 +11,7 @@
 #include "pad2link/protocol/bytes.hpp"
 #include "pad2link/protocol/command.hpp"
 #include "pad2link/protocol/ids.hpp"
+#include "pad2link/usb_emu/canned.hpp"
 #include "switch2_data.hpp"
 
 namespace pad2link::usb_emu {
@@ -104,23 +105,12 @@ void FakeSource::answer(proto::ByteSpan command) {
     if (id == proto::cmd::kInit && sub == proto::sub::kInitSelectReport && command.size() > 8) {
         report_id_ = command[8];
     }
-    const std::uint32_t address =
-        id == proto::cmd::kFlash && sub == proto::sub::kFlashReadBlock && command.size() >= 16
-            ? proto::read_u32le(command, 12)
-            : 0;
-    for (std::size_t i = 0; i < data::kCannedResponseCount; ++i) {
-        const auto& canned = data::kCannedResponses[i];
-        if (canned.command == id && canned.subcommand == sub && canned.flash_address == address) {
-            std::vector<std::uint8_t> response(canned.response.begin(), canned.response.end());
-            response[2] = command[2];  // echo the transport byte
-            device_.push_command_response(response);
-            return;
-        }
+    if (auto response = canned_response(command)) {
+        device_.push_command_response(*response);
+        return;
     }
     ++unknown_commands_;
-    // Generic acknowledgement, the shape of the real short answers.
-    const std::array<std::uint8_t, 12> ack = {id, 0x01, command[2], sub, 0x00, 0xF8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-    device_.push_command_response(ack);
+    device_.push_command_response(generic_ack(command));
 }
 
 void FakeSource::run() {

@@ -54,6 +54,14 @@ public:
     // HD rumble for both motors. Works without command access.
     virtual bool rumble(const protocol::HdRumble& left, const protocol::HdRumble& right) = 0;
 
+    // Forwards an already encoded rumble report in USB framing (output report 0x02, as Steam
+    // sends it to the virtual controller); the Bluetooth back end re-frames it (byte 0 = 0x00).
+    virtual bool rumble_report(protocol::ByteSpan usb_report) = 0;
+
+    // Chooses which input report the controller streams: 0x09 (Pro) or 0x05 (unified, IMU).
+    // USB sends 03/0A (needs command access); Bluetooth switches characteristic.
+    virtual bool switch_input_report(std::uint8_t report_id) = 0;
+
     // Delivers input reports on a background thread until stop() or destruction.
     virtual bool start(ReportHandler handler) = 0;
     virtual void stop() = 0;

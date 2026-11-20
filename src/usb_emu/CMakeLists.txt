@@ -3,6 +3,7 @@
 # and device model are portable and unit-tested on Linux; the socket layer covers Winsock and
 # POSIX so the server also runs in WSL (tested with the Linux usbip client).
 add_library(pad2link_usb_emu STATIC
+    src/canned.cpp
     src/fake_source.cpp
     src/server.cpp
     src/switch2_data.cpp

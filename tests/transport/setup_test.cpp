@@ -75,6 +75,8 @@ public:
     }
 
     bool rumble(const proto::HdRumble&, const proto::HdRumble&) override { return true; }
+    bool rumble_report(proto::ByteSpan) override { return true; }
+    bool switch_input_report(std::uint8_t) override { return true; }
     bool start(transport::ReportHandler) override { return true; }
     void stop() override {}
     bool connected() const noexcept override { return true; }

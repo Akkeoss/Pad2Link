@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "pad2link/usb_emu/canned.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
 
 using namespace pad2link::usb_emu;
@@ -119,4 +120,24 @@ TEST(Switch2Device, CommandResponsesAreSplitByTransferSize) {
     EXPECT_EQ(device.take_in(2, 64)->size(), 64u);
     EXPECT_EQ(device.take_in(2, 64)->size(), 16u);  // short packet ends the response
     EXPECT_FALSE(device.take_in(2, 64).has_value());
+}
+
+TEST(Canned, AnswersCapturedCommandsAndEchoesTheTransport) {
+    // 10/01 firmware info, sent over Bluetooth (transport 0x01).
+    const std::vector<std::uint8_t> command = {0x10, 0x91, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00};
+    const auto response = canned_response(command);
+    ASSERT_TRUE(response.has_value());
+    EXPECT_EQ((*response)[0], 0x10);
+    EXPECT_EQ((*response)[2], 0x01);              // transport echoed
+    EXPECT_EQ((*response)[8], 0x01);              // firmware 1.1.5
+    EXPECT_EQ((*response)[10], 0x05);
+    // Flash reads are matched by address.
+    std::vector<std::uint8_t> read = {0x02, 0x91, 0x00, 0x01, 0x00, 0x08, 0x00, 0x00, 0, 0, 0, 0, 0x40, 0x30, 0x01, 0x00};
+    EXPECT_TRUE(canned_response(read).has_value());
+    read[12] = 0x44;  // 0x013044: never captured
+    EXPECT_FALSE(canned_response(read).has_value());
+    const auto ack = generic_ack(command);
+    EXPECT_EQ(ack.size(), 12u);
+    EXPECT_EQ(ack[1], 0x01);
+    EXPECT_EQ(ack[5], 0xF8);
 }

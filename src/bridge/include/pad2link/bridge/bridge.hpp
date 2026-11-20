@@ -1,0 +1,69 @@
+// Bluetooth to virtual USB bridge: the controller reached over Bluetooth appears to Windows,
+// Steam and games as a Switch 2 Pro Controller plugged over USB.
+//
+//   inputs   notification -> report ID added by the transport -> padded to 64 bytes -> virtual
+//            interrupt IN, completed at once by the USB/IP server (no buffering, no polling)
+//   commands host bulk OUT -> safety policy -> transport byte 00 -> 01 -> controller -> answer
+//            01 -> 00 -> virtual bulk IN. USB-only commands are answered locally: 03/0A (select
+//            report, which also moves the Bluetooth subscription) and 03/0D (start HID output).
+//            Flash reads and firmware info are served from a cache filled over Bluetooth before
+//            the virtual device appears: SDL reads calibration first and waits only 100 ms per
+//            answer, without checking which block it got, so a late answer would shift every
+//            following one (the left stick got the gyro block). Other commands get the
+//            controller's answer if it comes within kForwardDeadlineMs, else the captured answer.
+//   rumble   host output report 0x02 -> controller, newest report wins.
+//
+// Commands and rumble run on their own threads so that a Bluetooth round trip (tens of ms)
+// never holds up the USB/IP connection. Portable: no OS headers.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "pad2link/transport/transport.hpp"
+#include "pad2link/usb_emu/switch2_device.hpp"
+
+namespace pad2link::bridge {
+
+class Bridge {
+public:
+    static constexpr std::size_t kUsbReportSize = 64;
+    static constexpr unsigned kPrefetchTimeoutMs = 1000;
+    static constexpr unsigned kForwardDeadlineMs = 80;  // SDL waits 100 ms for an answer
+
+    using LogHandler = std::function<void(const std::string&)>;
+
+    Bridge(transport::Transport& controller, usb_emu::Switch2Device& device);
+    ~Bridge();
+    Bridge(const Bridge&) = delete;
+    Bridge& operator=(const Bridge&) = delete;
+
+    // Starts the controller's input reports and hooks the virtual device.
+    bool start(std::string& error);
+    void stop();
+
+    void on_log(LogHandler handler);
+    // Logs every host command and how it was answered.
+    void set_trace(bool enabled);
+
+    struct Stats {
+        std::size_t reports = 0;
+        std::size_t commands_forwarded = 0;
+        std::size_t commands_cached = 0;
+        std::size_t commands_local = 0;
+        std::size_t commands_blocked = 0;
+        std::size_t commands_unanswered = 0;  // answered from the capture or acknowledged
+        std::size_t rumble = 0;
+        std::uint8_t report_id = 0;
+    };
+    [[nodiscard]] Stats stats() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace pad2link::bridge

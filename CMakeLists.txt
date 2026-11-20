@@ -34,6 +34,7 @@ endif()
 add_subdirectory(src/protocol)
 add_subdirectory(src/transport)
 add_subdirectory(src/usb_emu)
+add_subdirectory(src/bridge)
 add_subdirectory(apps/cli)
 
 if(WIN32)

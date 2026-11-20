@@ -30,3 +30,11 @@ target_link_libraries(pad2link_usb_emu_tests PRIVATE pad2link::usb_emu GTest::gt
 pad2link_set_warnings(pad2link_usb_emu_tests)
 
 gtest_discover_tests(pad2link_usb_emu_tests DISCOVERY_MODE PRE_TEST)
+
+add_executable(pad2link_bridge_tests
+    bridge/bridge_test.cpp
+)
+target_link_libraries(pad2link_bridge_tests PRIVATE pad2link::bridge GTest::gtest GTest::gtest_main)
+pad2link_set_warnings(pad2link_bridge_tests)
+
+gtest_discover_tests(pad2link_bridge_tests DISCOVERY_MODE PRE_TEST)

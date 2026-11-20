@@ -2,6 +2,7 @@
 // prints the decoded input reports, their rate and jitter. watch --usb: plug events.
 // Windows only.
 #include "dump.hpp"
+#include "cli_util.hpp"
 #include "stop.hpp"
 
 #include <algorithm>
@@ -348,14 +349,6 @@ void stream_reports(transport::Transport& transport, Monitor& monitor, const tra
     print_statistics(monitor);
 }
 
-std::string format_address(std::uint64_t address) {
-    char text[18];
-    std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X", static_cast<unsigned>((address >> 40) & 0xFF),
-                  static_cast<unsigned>((address >> 32) & 0xFF), static_cast<unsigned>((address >> 24) & 0xFF),
-                  static_cast<unsigned>((address >> 16) & 0xFF), static_cast<unsigned>((address >> 8) & 0xFF),
-                  static_cast<unsigned>(address & 0xFF));
-    return text;
-}
 
 }  // namespace
 
