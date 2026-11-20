@@ -42,11 +42,18 @@ sudo apt install cmake ninja-build g++ libgtest-dev
 cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --preset linux-debug
 ```
 
-Windows (depuis WSL, après `tools/setup-windows.ps1`) :
+Windows, compilé depuis WSL sans Visual Studio (clang-cl + lld-link, avec le runtime MSVC et le
+SDK Windows téléchargés par [xwin](https://github.com/Jake-Shadle/xwin)). Les tests s'exécutent
+sous Windows grâce à l'interop de WSL :
 
 ```bash
-tools/win-build.sh windows-debug
+tools/setup-wsl-cross.sh --accept-msvc-license   # une seule fois : LLVM, xwin, vcpkg
+tools/win-build.sh                                # windows-cross-debug, ou windows-cross-release
 ```
+
+`--accept-msvc-license` vaut acceptation de la licence Microsoft du runtime et du SDK, qui restent
+sur la machine et ne sont jamais redistribués. Avec Visual Studio Build Tools installé
+(`tools/setup-windows.ps1`), `tools/win-build.sh windows-debug` compile avec MSVC, comme la CI.
 
 ## Contribuer
 

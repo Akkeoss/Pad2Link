@@ -1,0 +1,7 @@
+{
+  "name": "cppwinrt",
+  "version-string": "xwin-sdk",
+  "description": "C++/WinRT headers shipped with the Windows SDK downloaded by xwin (WSL cross build only; the MSVC build uses the regular vcpkg port).",
+  "supports": "windows",
+  "dependencies": []
+}

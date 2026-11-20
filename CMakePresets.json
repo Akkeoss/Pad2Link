@@ -51,6 +51,32 @@
       "displayName": "Windows x64 Debug + ASan",
       "inherits": "windows-debug",
       "cacheVariables": { "PAD2LINK_ENABLE_SANITIZERS": "ON" }
+    },
+    {
+      "name": "windows-cross-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "environment": { "PATH": "/usr/lib/llvm-20/bin:$penv{PATH}" },
+      "cacheVariables": {
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/clang-cl-xwin.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-xwin",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets",
+        "VCPKG_OVERLAY_PORTS": "${sourceDir}/cmake/vcpkg-cross-ports"
+      }
+    },
+    {
+      "name": "windows-cross-debug",
+      "displayName": "Windows x64 Debug, cross-compiled from WSL (clang-cl + xwin)",
+      "inherits": "windows-cross-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "windows-cross-release",
+      "displayName": "Windows x64 Release, cross-compiled from WSL (clang-cl + xwin)",
+      "inherits": "windows-cross-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
     }
   ],
   "buildPresets": [
@@ -58,13 +84,17 @@
     { "name": "linux-asan", "configurePreset": "linux-asan" },
     { "name": "windows-debug", "configurePreset": "windows-debug" },
     { "name": "windows-release", "configurePreset": "windows-release" },
-    { "name": "windows-asan", "configurePreset": "windows-asan" }
+    { "name": "windows-asan", "configurePreset": "windows-asan" },
+    { "name": "windows-cross-debug", "configurePreset": "windows-cross-debug" },
+    { "name": "windows-cross-release", "configurePreset": "windows-cross-release" }
   ],
   "testPresets": [
     { "name": "linux-debug", "configurePreset": "linux-debug", "output": { "outputOnFailure": true } },
     { "name": "linux-asan", "configurePreset": "linux-asan", "output": { "outputOnFailure": true } },
     { "name": "windows-debug", "configurePreset": "windows-debug", "output": { "outputOnFailure": true } },
     { "name": "windows-release", "configurePreset": "windows-release", "output": { "outputOnFailure": true } },
-    { "name": "windows-asan", "configurePreset": "windows-asan", "output": { "outputOnFailure": true } }
+    { "name": "windows-asan", "configurePreset": "windows-asan", "output": { "outputOnFailure": true } },
+    { "name": "windows-cross-debug", "configurePreset": "windows-cross-debug", "output": { "outputOnFailure": true } },
+    { "name": "windows-cross-release", "configurePreset": "windows-cross-release", "output": { "outputOnFailure": true } }
   ]
 }

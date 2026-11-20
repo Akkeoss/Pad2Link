@@ -3,6 +3,8 @@
 /out/
 CMakeUserPresets.json
 vcpkg_installed/
+# xwin download cache (Microsoft CRT/SDK packages): never commit
+.xwin-cache/
 
 # IDEs
 .vs/
