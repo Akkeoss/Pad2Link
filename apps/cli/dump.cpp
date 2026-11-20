@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -78,6 +79,8 @@ struct Options {
     bool show_serial = false;
     double scan_seconds = 30.0;  // Bluetooth only
     bool pro_report = false;     // Bluetooth: report 0x09 instead of 0x05
+    bool low_latency = true;     // Bluetooth: ask Windows for ThroughputOptimized parameters
+    bool align_others = false;   // Bluetooth experiment: align the other LE links to 15 ms
 };
 
 std::optional<Options> parse_options(int argc, char** argv) {
@@ -108,6 +111,10 @@ std::optional<Options> parse_options(int argc, char** argv) {
             o.rumble = true;
         } else if (arg == "--show-serial") {
             o.show_serial = true;
+        } else if (arg == "--no-low-latency") {
+            o.low_latency = false;
+        } else if (arg == "--align-others") {
+            o.align_others = true;
         } else {
             return std::nullopt;
         }
@@ -182,6 +189,23 @@ struct Monitor {
     // sent apart from reports lost or delayed on the way.
     std::optional<std::uint32_t> last_counter;
     std::vector<double> controller_spacing_ms;
+    // Per-window counters, printed and reset every few seconds by stream_reports().
+    std::size_t window_reports = 0;
+    std::size_t window_missing = 0;
+    std::map<std::uint32_t, std::size_t> spacing_histogram;  // ms -> count
+
+    // Most frequent spacing: the controller's report period on this link.
+    [[nodiscard]] std::uint32_t nominal_spacing() const {
+        std::uint32_t nominal = 0;
+        std::size_t best = 0;
+        for (const auto& [spacing, count] : spacing_histogram) {
+            if (count > best) {
+                best = count;
+                nominal = spacing;
+            }
+        }
+        return nominal;
+    }
 
     void on_report(const transport::InputReport& report) {
         const auto state = proto::parse_usb_report(report.bytes);
@@ -194,9 +218,16 @@ struct Monitor {
         }
         last = report.received;
         if (state) {
+            ++window_reports;
             if (state->report_id == proto::report_id::kUnified) {
                 if (last_counter) {
-                    controller_spacing_ms.push_back(static_cast<double>(state->counter - *last_counter));
+                    const std::uint32_t spacing = state->counter - *last_counter;
+                    controller_spacing_ms.push_back(static_cast<double>(spacing));
+                    ++spacing_histogram[spacing];
+                    const std::uint32_t nominal = nominal_spacing();
+                    if (nominal > 0 && spacing * 2 > nominal * 3) {
+                        window_missing += (spacing + nominal / 2) / nominal - 1;
+                    }
                 }
                 last_counter = state->counter;
             } else {
@@ -273,6 +304,16 @@ void print_statistics(Monitor& monitor) {
         }
         std::printf("Controller   timestamps every %.0f ms (p50), max gap %.0f ms, ~%zu report(s) missing\n", nominal,
                     spacing.back(), missing);
+        std::vector<std::pair<std::size_t, std::uint32_t>> common;
+        for (const auto& [ms, count] : monitor.spacing_histogram) {
+            common.emplace_back(count, ms);
+        }
+        std::sort(common.rbegin(), common.rend());
+        std::printf("Spacing      ");
+        for (std::size_t i = 0; i < std::min<std::size_t>(common.size(), 8); ++i) {
+            std::printf("%u ms x%zu  ", common[i].second, common[i].first);
+        }
+        std::printf("\n");
     }
 }
 
@@ -305,7 +346,17 @@ void stream_reports(transport::Transport& transport, Monitor& monitor, const tra
                                         std::chrono::duration<double>(seconds));
     std::uint32_t shown_buttons = 0xFFFFFFFF;
     auto next_line = Clock::now();
+    const auto started = Clock::now();
+    auto next_window = started + 5s;
     while (!g_interrupted && (seconds == 0 || Clock::now() < end) && transport.connected()) {
+        if (Clock::now() >= next_window) {
+            std::lock_guard lock(monitor.mutex);
+            const auto t = std::chrono::duration<double>(Clock::now() - started).count();
+            std::printf("  -- %5.0f s  %zu reports, ~%zu missing\n", t, monitor.window_reports, monitor.window_missing);
+            monitor.window_reports = 0;
+            monitor.window_missing = 0;
+            next_window += 5s;
+        }
         std::optional<proto::InputState> state;
         {
             std::lock_guard lock(monitor.mutex);
@@ -344,7 +395,7 @@ int cmd_dump_usb(int argc, char** argv) {
                      "Usage: pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble]\n"
                      "                           [--no-init] [--hold] [--show-serial]\n"
                      "       pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8]\n"
-                     "                           [--rumble] [--show-serial]\n");
+                     "                           [--rumble] [--no-low-latency] [--align-others] [--show-serial]\n");
         return 2;
     }
 
@@ -414,7 +465,7 @@ int cmd_dump_ble(int argc, char** argv) {
     const auto options = parse_options(argc, argv);
     if (!options || options->imu || options->hold || !options->init) {
         std::fprintf(stderr, "Usage: pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8]\n"
-                             "                           [--rumble] [--show-serial]\n");
+                             "                           [--rumble] [--no-low-latency] [--align-others] [--show-serial]\n");
         return 2;
     }
     std::string error;
@@ -447,6 +498,9 @@ int cmd_dump_ble(int argc, char** argv) {
         return 1;
     }
     std::printf("Connected    GATT channels ready, no Windows pairing\n");
+    if (const auto interval = ble->connection_interval_ms()) {
+        std::printf("Link         connection interval %.2f ms at connection\n", *interval);
+    }
 
     const auto info = transport::read_device_info(*ble);
     print_device_info(info, options->show_serial);
@@ -461,16 +515,38 @@ int cmd_dump_ble(int argc, char** argv) {
         return 1;
     }
     std::printf("Reports      0x%02X notifications enabled\n", options->pro_report ? 0x09 : 0x05);
-    const bool requested = ble->request_low_latency();
-    std::this_thread::sleep_for(1500ms);  // let Windows renegotiate before measuring
-    if (const auto interval = ble->connection_interval_ms()) {
-        std::printf("Link         connection interval %.2f ms%s\n", *interval,
-                    requested ? " (low latency requested)" : "  (low latency request not supported)");
+    // Without this request Windows keeps 13.75 ms only during GATT discovery, then relaxes the
+    // link to 43.75 ms (24 Hz); ThroughputOptimized holds it at 15 ms (measured on this PC).
+    if (options->low_latency) {
+        const bool requested = ble->request_low_latency();
+        std::this_thread::sleep_for(1500ms);  // let Windows renegotiate before measuring
+        if (const auto interval = ble->connection_interval_ms()) {
+            std::printf("Link         connection interval %.2f ms after the request%s\n", *interval,
+                        requested ? "" : "  (low latency request not supported)");
+        }
+    }
+    std::unique_ptr<ble_win::LinkAlignment> alignment;
+    if (options->align_others) {
+        alignment = ble_win::align_other_links(found->address, error);
+        std::printf("Align        %zu other link(s) asked for 15 ms%s\n", alignment ? alignment->aligned_count() : 0,
+                    error.empty() ? "" : ("  (" + error + ")").c_str());
+        std::this_thread::sleep_for(2s);
+        std::string ignored;
+        for (const auto& link : ble_win::connected_le_links(ignored)) {
+            if (link.interval_ms) {
+                std::printf("             %-24s %.2f ms, latency %u\n", link.name.c_str(), *link.interval_ms,
+                            static_cast<unsigned>(link.latency.value_or(0)));
+            }
+        }
     }
     if (options->rumble) {
         rumble_pulse(*ble);
     }
     stream_reports(*ble, monitor, info, options->seconds);
+    if (alignment) {
+        alignment.reset();  // cancel the requests: Windows restores each device's parameters
+        std::printf("Align        requests cancelled\n");
+    }
     return 0;
 }
 
@@ -561,6 +637,36 @@ int cmd_pair_ble(int argc, char** argv) {
     }
     std::printf("Paired       the controller now reconnects to this PC when a button is pressed.\n"
                 "             Test: wait until it turns off, press a button, run pad2link-cli dump --ble\n");
+    return 0;
+}
+
+int cmd_links_ble(int, char**) {
+    std::string error;
+    const auto links = ble_win::connected_le_links(error);
+    if (!error.empty()) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("%-28s %-17s %10s %8s %10s %s\n", "Device", "Address", "Interval", "Latency", "Timeout", "PHY");
+    for (const auto& link : links) {
+        char interval[16] = "?";
+        char latency[16] = "?";
+        char timeout[16] = "?";
+        if (link.interval_ms) {
+            std::snprintf(interval, sizeof(interval), "%.2f ms", *link.interval_ms);
+        }
+        if (link.latency) {
+            std::snprintf(latency, sizeof(latency), "%u", static_cast<unsigned>(*link.latency));
+        }
+        if (link.supervision_timeout_ms) {
+            std::snprintf(timeout, sizeof(timeout), "%.0f ms", *link.supervision_timeout_ms);
+        }
+        std::printf("%-28s %-17s %10s %8s %10s %s\n", link.name.c_str(), format_address(link.address).c_str(),
+                    interval, latency, timeout, link.phy.empty() ? "?" : link.phy.c_str());
+    }
+    if (links.empty()) {
+        std::printf("(no Bluetooth LE device connected)\n");
+    }
     return 0;
 }
 

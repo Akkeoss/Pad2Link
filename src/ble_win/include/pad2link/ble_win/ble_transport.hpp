@@ -5,10 +5,12 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "pad2link/protocol/advertisement.hpp"
 #include "pad2link/transport/transport.hpp"
@@ -22,6 +24,35 @@ struct AdapterInfo {
 
 // Default Bluetooth adapter, or nullopt (no adapter, or radio unavailable). Fills `error`.
 [[nodiscard]] std::optional<AdapterInfo> default_adapter(std::string& error);
+
+// Link parameters of a connected Bluetooth LE device (read-only diagnostics).
+struct LinkInfo {
+    std::string name;
+    std::uint64_t address = 0;
+    std::optional<double> interval_ms;
+    std::optional<std::uint16_t> latency;      // connection events the peripheral may skip
+    std::optional<double> supervision_timeout_ms;
+    std::string phy;                            // "1M", "2M", "Coded" or empty if unknown
+};
+
+// Every Bluetooth LE device currently connected to this PC (paired ones like keyboards and
+// mice, and the controller while Pad2Link holds it).
+[[nodiscard]] std::vector<LinkInfo> connected_le_links(std::string& error);
+
+// Experiment: asks Windows for ThroughputOptimized parameters on the OTHER connected LE devices
+// (keyboard, mouse...) so that every link runs at the controller's 15 ms rhythm and the adapter
+// can interleave them without collisions. The requests last until this object is destroyed (or
+// the process exits); Windows then renegotiates each device's own parameters.
+class LinkAlignment {
+public:
+    LinkAlignment() = default;
+    LinkAlignment(const LinkAlignment&) = delete;
+    LinkAlignment& operator=(const LinkAlignment&) = delete;
+    virtual ~LinkAlignment() = default;
+    [[nodiscard]] virtual std::size_t aligned_count() const noexcept = 0;
+};
+
+[[nodiscard]] std::unique_ptr<LinkAlignment> align_other_links(std::uint64_t controller_address, std::string& error);
 
 struct FoundController {
     std::uint64_t address = 0;
