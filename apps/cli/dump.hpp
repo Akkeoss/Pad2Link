@@ -7,6 +7,7 @@ int cmd_dump_usb(int argc, char** argv);
 int cmd_dump_ble(int argc, char** argv);
 int cmd_pair_ble(int argc, char** argv);
 int cmd_links_ble(int argc, char** argv);
+int cmd_scan_ble(int argc, char** argv);
 int cmd_watch_usb(int argc, char** argv);
 
 }  // namespace pad2link::cli

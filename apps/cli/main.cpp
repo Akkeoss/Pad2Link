@@ -43,6 +43,7 @@ int usage() {
         "  pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8] [--rumble]\n"
         "  pad2link-cli pair --ble [--scan N] [--dry-run]\n"
         "  pad2link-cli links --ble\n"
+        "  pad2link-cli scan --ble [--seconds N]\n"
         "  pad2link-cli bridge --ble [--scan N] [--seconds N] [--report 05|09] [--align-others] [--trace] [--no-attach]\n"
         "  pad2link-cli watch --usb [--seconds N]\n"
 #endif
@@ -215,6 +216,9 @@ int main(int argc, char** argv) {
     }
     if (command == "bridge" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_bridge_ble(argc, argv);
+    }
+    if (command == "scan" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_scan_ble(argc, argv);
     }
     if (command == "links" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_links_ble(argc, argv);

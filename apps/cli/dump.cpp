@@ -13,6 +13,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <array>
+#include <cmath>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -49,7 +52,8 @@ struct Options {
     bool imu = false;       // stream report 0x05 (documented IMU) instead of 0x09
     bool rumble = false;
     bool show_serial = false;
-    double scan_seconds = 30.0;  // Bluetooth only
+    bool sticks = false;         // guided stick calibration check instead of streaming
+    double scan_seconds = 120.0;  // Bluetooth only
     bool pro_report = false;     // Bluetooth: report 0x09 instead of 0x05
     bool low_latency = true;     // Bluetooth: ask Windows for ThroughputOptimized parameters
     bool align_others = false;   // Bluetooth experiment: align the other LE links to 15 ms
@@ -81,6 +85,8 @@ std::optional<Options> parse_options(int argc, char** argv) {
             o.imu = true;
         } else if (arg == "--rumble") {
             o.rumble = true;
+        } else if (arg == "--sticks") {
+            o.sticks = true;
         } else if (arg == "--show-serial") {
             o.show_serial = true;
         } else if (arg == "--no-low-latency") {
@@ -304,6 +310,127 @@ void rumble_pulse(transport::Transport& usb) {
     std::printf("Rumble       %s\n", ok ? "400 ms pulse sent" : usb.last_error().c_str());
 }
 
+// --- Guided stick check -----------------------------------------------------------------
+
+struct AxisStats {
+    double min = std::numeric_limits<double>::max();
+    double max = std::numeric_limits<double>::lowest();
+    double sum = 0;
+    std::size_t count = 0;
+
+    void add(double v) {
+        min = std::min(min, v);
+        max = std::max(max, v);
+        sum += v;
+        ++count;
+    }
+    [[nodiscard]] double mean() const { return count != 0 ? sum / static_cast<double>(count) : 0.0; }
+};
+
+struct StickStats {
+    AxisStats x;
+    AxisStats y;
+    std::array<double, 8> sector_reach{};  // furthest radius reached in each 45-degree sector
+
+    void add(double vx, double vy) {
+        x.add(vx);
+        y.add(vy);
+        const double radius = std::hypot(vx, vy);
+        const double angle = std::atan2(vy, vx) + 3.14159265358979323846;  // 0 .. 2 pi
+        const auto sector = static_cast<std::size_t>(angle / (2 * 3.14159265358979323846) * 8.0) % 8;
+        sector_reach[sector] = std::max(sector_reach[sector], radius);
+    }
+};
+
+struct StickSample {
+    double lx, ly, rx, ry;
+};
+
+StickSample calibrated(const proto::InputState& s, const transport::DeviceInfo& info) {
+    const proto::AxisCalibration none{};
+    const auto& c_lx = info.left_stick ? info.left_stick->x : none;
+    const auto& c_ly = info.left_stick ? info.left_stick->y : none;
+    const auto& c_rx = info.right_stick ? info.right_stick->x : none;
+    const auto& c_ry = info.right_stick ? info.right_stick->y : none;
+    return {static_cast<double>(proto::apply_axis_calibration(c_lx, s.left.x)),
+            static_cast<double>(proto::apply_axis_calibration(c_ly, s.left.y)),
+            static_cast<double>(proto::apply_axis_calibration(c_rx, s.right.x)),
+            static_cast<double>(proto::apply_axis_calibration(c_ry, s.right.y))};
+}
+
+// Collects every new report for `seconds` (reports are deduplicated by counter).
+void collect(Monitor& monitor, const transport::DeviceInfo& info, double seconds, StickStats& left, StickStats& right) {
+    const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(seconds));
+    std::size_t seen = 0;
+    while (Clock::now() < end && !stop_requested()) {
+        std::optional<proto::InputState> state;
+        std::size_t count = 0;
+        {
+            std::lock_guard lock(monitor.mutex);
+            state = monitor.latest;
+            count = monitor.count;
+        }
+        if (state && count != seen) {
+            seen = count;
+            const auto v = calibrated(*state, info);
+            left.add(v.lx, v.ly);
+            right.add(v.rx, v.ry);
+        }
+        std::this_thread::sleep_for(3ms);
+    }
+}
+
+void announce(const char* instruction, double seconds) {
+    std::printf("\n%s\n", instruction);
+    for (int i = 3; i > 0; --i) {
+        std::printf("  starts in %d...\r", i);
+        std::fflush(stdout);
+        std::this_thread::sleep_for(1s);
+    }
+    std::printf("  recording %.0f s...   \n", seconds);
+    std::fflush(stdout);
+}
+
+bool report_stick(const char* name, const StickStats& rest, const StickStats& moved) {
+    constexpr double kCentreTolerance = 0.05;  // well inside the usual deadzones
+    constexpr double kFullReach = 0.90;
+    const bool centred = std::abs(rest.x.mean()) <= kCentreTolerance && std::abs(rest.y.mean()) <= kCentreTolerance;
+    const bool x_range = moved.x.min <= -kFullReach && moved.x.max >= kFullReach;
+    const bool y_range = moved.y.min <= -kFullReach && moved.y.max >= kFullReach;
+    double weakest = 2.0;
+    for (const double reach : moved.sector_reach) {
+        weakest = std::min(weakest, reach);
+    }
+    const bool round = weakest >= kFullReach;
+    std::printf("\n%s stick\n", name);
+    std::printf("  centre    x %+.3f  y %+.3f   (noise x %.3f..%.3f, y %.3f..%.3f)  %s\n", rest.x.mean(), rest.y.mean(),
+                rest.x.min, rest.x.max, rest.y.min, rest.y.max, centred ? "OK" : "OFF CENTRE");
+    std::printf("  range     x %+.2f .. %+.2f   y %+.2f .. %+.2f   %s\n", moved.x.min, moved.x.max, moved.y.min,
+                moved.y.max, x_range && y_range ? "OK" : "INCOMPLETE");
+    std::printf("  circle    weakest of 8 directions reaches %.2f   %s\n", weakest,
+                round ? "OK" : "INCOMPLETE (or not every direction was pushed)");
+    return centred && x_range && y_range && round;
+}
+
+int stick_check(Monitor& monitor, const transport::DeviceInfo& info) {
+    std::printf("\nStick check  calibration: left %s, right %s (same formula as SDL/Steam)\n",
+                info.left_stick ? (info.left_stick_user ? "user" : "factory") : "NONE, linear",
+                info.right_stick ? (info.right_stick_user ? "user" : "factory") : "NONE, linear");
+    install_stop_requests();
+    StickStats rest_left, rest_right, ignored, move_left, move_right;
+    announce("1/3  Let go of both sticks and do not touch the controller.", 3);
+    collect(monitor, info, 3, rest_left, rest_right);
+    announce("2/3  LEFT stick: slow full circles, pushed against the edge, several turns.", 6);
+    collect(monitor, info, 6, move_left, ignored);
+    announce("3/3  RIGHT stick: slow full circles, pushed against the edge, several turns.", 6);
+    collect(monitor, info, 6, ignored, move_right);
+    const bool left_ok = report_stick("Left", rest_left, move_left);
+    const bool right_ok = report_stick("Right", rest_right, move_right);
+    std::printf("\nVerdict      %s\n", left_ok && right_ok ? "both sticks centred, full range, round"
+                                                           : "see the lines marked above (retry if a phase was missed)");
+    return left_ok && right_ok ? 0 : 3;
+}
+
 // Prints the latest state when buttons change and twice a second, until the time is up, Enter
 // is pressed or the controller disconnects; then the rate and jitter.
 void stream_reports(transport::Transport& transport, Monitor& monitor, const transport::DeviceInfo& info,
@@ -357,9 +484,9 @@ int cmd_dump_usb(int argc, char** argv) {
     if (!options) {
         std::fprintf(stderr,
                      "Usage: pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble]\n"
-                     "                           [--no-init] [--hold] [--show-serial]\n"
+                     "                           [--no-init] [--hold] [--sticks] [--show-serial]\n"
                      "       pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8]\n"
-                     "                           [--rumble] [--no-low-latency] [--align-others] [--show-serial]\n");
+                     "                           [--rumble] [--no-low-latency] [--align-others] [--sticks] [--show-serial]\n");
         return 2;
     }
 
@@ -415,6 +542,12 @@ int cmd_dump_usb(int argc, char** argv) {
         rumble_pulse(*usb);
     }
 
+    if (options->sticks) {
+        const int verdict = stick_check(monitor, info);
+        usb->stop();
+        usb->release_commands();
+        return verdict;
+    }
     stream_reports(*usb, monitor, info, options->seconds);
 
     if (selected_unified) {
@@ -429,7 +562,7 @@ int cmd_dump_ble(int argc, char** argv) {
     const auto options = parse_options(argc, argv);
     if (!options || options->imu || options->hold || !options->init) {
         std::fprintf(stderr, "Usage: pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8]\n"
-                             "                           [--rumble] [--no-low-latency] [--align-others] [--show-serial]\n");
+                             "                           [--rumble] [--no-low-latency] [--align-others] [--sticks] [--show-serial]\n");
         return 2;
     }
     std::string error;
@@ -505,6 +638,9 @@ int cmd_dump_ble(int argc, char** argv) {
     }
     if (options->rumble) {
         rumble_pulse(*ble);
+    }
+    if (options->sticks) {
+        return stick_check(monitor, info);
     }
     stream_reports(*ble, monitor, info, options->seconds);
     if (alignment) {
@@ -630,6 +766,58 @@ int cmd_links_ble(int, char**) {
     }
     if (links.empty()) {
         std::printf("(no Bluetooth LE device connected)\n");
+    }
+    return 0;
+}
+
+int cmd_scan_ble(int argc, char** argv) {
+    double seconds = 60;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--seconds" && i + 1 < argc) {
+            seconds = std::atof(argv[++i]);
+        } else if (arg != "--ble") {
+            std::fprintf(stderr, "Usage: pad2link-cli scan --ble [--seconds N]\n");
+            return 2;
+        }
+    }
+    std::string error;
+    const auto adapter = ble_win::default_adapter(error);
+    if (!adapter) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("This PC      %s\n", format_address(adapter->address).c_str());
+    std::printf("Listening    %.0f s for Nintendo advertisements (press buttons, SYNC...)\n", seconds);
+    std::fflush(stdout);
+    std::mutex mutex;
+    std::map<std::string, std::size_t> seen;  // one line per distinct advertisement kind
+    const auto started = Clock::now();
+    const bool ok = ble_win::scan_all_advertisements(
+        std::chrono::milliseconds(static_cast<long long>(seconds * 1000)),
+        [&](const ble_win::FoundController& c) {
+            const auto& ad = c.advertisement;
+            std::string kind = !ad.host ? "discovery (pairing mode, SYNC)"
+                               : proto::to_u64(*ad.host) == adapter->address
+                                   ? std::string(ad.wake ? "wake" : "reconnection") + " for THIS PC"
+                                   : std::string(ad.wake ? "wake" : "reconnection") + " for another host " +
+                                         format_address(proto::to_u64(*ad.host));
+            char product[16];
+            std::snprintf(product, sizeof(product), "%04X:%04X", ad.vendor_id, ad.product_id);
+            const std::string key = format_address(c.address) + " " + product + " " + kind;
+            std::lock_guard lock(mutex);
+            if (seen[key]++ == 0) {
+                std::printf("%7.1f s    %s %s, RSSI %d dBm, %s\n",
+                            std::chrono::duration<double>(Clock::now() - started).count(),
+                            format_address(c.address).c_str(), product, c.rssi_dbm, kind.c_str());
+                std::fflush(stdout);
+            }
+        },
+        error);
+    std::printf("Seen         %zu distinct advertisement kind(s)\n", seen.size());
+    if (!ok) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
     }
     return 0;
 }

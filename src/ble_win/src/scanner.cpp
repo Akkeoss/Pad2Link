@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "pad2link/ble_win/ble_transport.hpp"
 #include "pad2link/protocol/advertisement.hpp"
@@ -89,9 +90,44 @@ std::optional<FoundController> scan_for_controller(std::chrono::milliseconds tim
     }
     std::lock_guard lock(mutex);
     if (!found) {
-        error = "no Switch 2 Pro Controller advertising (press its SYNC button)";
+        error = "no Switch 2 Pro Controller seen: press a button on it after the scan starts (paired with this PC), "
+                "or its SYNC button (not paired yet); its LEDs must be blinking";
     }
     return found;
+}
+
+bool scan_all_advertisements(std::chrono::milliseconds duration,
+                             const std::function<void(const FoundController&)>& on_advertisement, std::string& error) {
+    ensure_apartment();
+    try {
+        BluetoothLEAdvertisementWatcher watcher;
+        watcher.ScanningMode(BluetoothLEScanningMode::Active);
+        const auto token = watcher.Received([&](const BluetoothLEAdvertisementWatcher&,
+                                                const BluetoothLEAdvertisementReceivedEventArgs& args) {
+            for (const auto& data : args.Advertisement().ManufacturerData()) {
+                if (data.CompanyId() != proto::kNintendoBleCompanyId) {
+                    continue;
+                }
+                if (const auto ad = proto::parse_advertisement(to_bytes(data.Data()))) {
+                    on_advertisement(FoundController{args.BluetoothAddress(), *ad, args.RawSignalStrengthInDBm()});
+                }
+            }
+        });
+        watcher.Start();
+        const auto deadline = std::chrono::steady_clock::now() + duration;
+        while (std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (watcher.Status() == BluetoothLEAdvertisementWatcherStatus::Aborted) {
+                error = "Bluetooth scan aborted: is Bluetooth turned on?";
+                break;
+            }
+        }
+        watcher.Stop();
+        watcher.Received(token);
+    } catch (const winrt::hresult_error& e) {
+        error = describe("Bluetooth scan failed", e);
+    }
+    return error.empty();
 }
 
 }  // namespace pad2link::ble_win

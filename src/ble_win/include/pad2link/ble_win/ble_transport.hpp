@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -65,6 +66,11 @@ struct FoundController {
 // console) are skipped. Returns nullopt on timeout or error (`error` says which).
 [[nodiscard]] std::optional<FoundController> scan_for_controller(std::chrono::milliseconds timeout,
                                                                  std::uint64_t host_address, std::string& error);
+
+// Diagnostics: reports every Nintendo advertisement seen for `duration`, unfiltered (any product,
+// any host). The callback runs on a WinRT thread.
+bool scan_all_advertisements(std::chrono::milliseconds duration,
+                             const std::function<void(const FoundController&)>& on_advertisement, std::string& error);
 
 enum class InputChannel {
     Unified05,  // report 0x05, documented IMU (ab7de9be-...-7fd2)
