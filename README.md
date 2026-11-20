@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/branding/png/pad2link-256.png" alt="Logo de Pad2Link : une croix directionnelle et quatre boutons" width="128"></p>
+
 # Pad2Link
 
 > Nom provisoire. Projet non affilié à Nintendo.

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="28 28 200 200" width="200" height="200">
+  <!-- Pad2Link monochrome glyph (no tile), slightly bolder than the master for small sizes.
+       Uses currentColor: black by default, set the "color" attribute or CSS to recolour. -->
+  <title>Pad2Link</title>
+  <g fill="currentColor">
+    <rect x="75" y="110" width="34" height="108" rx="8"/>
+    <rect x="38" y="147" width="108" height="34" rx="8"/>
+    <circle cx="170" cy="56" r="18"/>
+    <circle cx="138" cy="88" r="18"/>
+    <circle cx="202" cy="88" r="18"/>
+    <circle cx="170" cy="120" r="18"/>
+  </g>
+</svg>

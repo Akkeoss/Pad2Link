@@ -27,6 +27,13 @@ function(pad2link_set_warnings target)
     endif()
 endfunction()
 
+# Embed the application icon in a Windows executable (no-op elsewhere).
+function(pad2link_add_app_icon target)
+    if(WIN32)
+        target_sources(${target} PRIVATE "${PROJECT_BINARY_DIR}/generated/app-icon.rc")
+    endif()
+endfunction()
+
 # Portable, firmware-friendly code: no exceptions, no RTTI.
 function(pad2link_no_exceptions_no_rtti target)
     if(MSVC)

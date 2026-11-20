@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Pad2Link logo (concept R): a d-pad and four face buttons on a sunflower tile.
+       Original artwork, MIT licence. Master file: icons and PNGs are generated from it
+       by tools/branding/build_icons.py. -->
+  <title>Pad2Link</title>
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="248" y2="248">
+      <stop offset="0" stop-color="#FFCB45"/>
+      <stop offset="1" stop-color="#FF8519"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/>
+  <g fill="#1C1633">
+    <rect x="77" y="114" width="30" height="100" rx="7"/>
+    <rect x="42" y="149" width="100" height="30" rx="7"/>
+    <circle cx="170" cy="56" r="16"/>
+    <circle cx="138" cy="88" r="16"/>
+    <circle cx="202" cy="88" r="16"/>
+    <circle cx="170" cy="120" r="16"/>
+  </g>
+</svg>
