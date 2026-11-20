@@ -21,3 +21,12 @@ target_link_libraries(pad2link_transport_tests PRIVATE pad2link::transport GTest
 pad2link_set_warnings(pad2link_transport_tests)
 
 gtest_discover_tests(pad2link_transport_tests DISCOVERY_MODE PRE_TEST)
+
+add_executable(pad2link_usb_emu_tests
+    usb_emu/switch2_device_test.cpp
+    usb_emu/usbip_test.cpp
+)
+target_link_libraries(pad2link_usb_emu_tests PRIVATE pad2link::usb_emu GTest::gtest GTest::gtest_main)
+pad2link_set_warnings(pad2link_usb_emu_tests)
+
+gtest_discover_tests(pad2link_usb_emu_tests DISCOVERY_MODE PRE_TEST)
