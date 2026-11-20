@@ -1,0 +1,117 @@
+[
+  {
+    "label": "10/01 firmware info",
+    "request": "10 91 00 01 00 00 00 00",
+    "response": "10 01 00 01 00 f8 00 00 01 01 05 02 0c 00 00 00 ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x013000 factory info (serial at +2)",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 00 30 01 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 00 30 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 7e 05 69 20 01 06 01 23 23 23 a0 a0 a0 e6 e6 e6 32 32 32 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x013040 factory gyro bias",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 40 30 01 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 40 30 01 00 5b 80 e3 41 5d 74 13 bc 8e 4e 7b bb 02 5d a3 bb ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x013080 factory left stick (cal at +0x28)",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 80 30 01 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 80 30 01 00 01 ad d9 9a 55 56 65 a0 00 0a a0 00 0a e2 20 0e e2 20 0e 9a ad d9 9a ad d9 0a a5 50 0a a5 50 2f f6 62 2f f6 62 0a ff ff b9 87 85 61 d6 5f 3b 46 62 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x0130c0 factory right stick (cal at +0x28)",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 c0 30 01 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 c0 30 01 00 01 ad d9 9a 55 56 65 a0 00 0a a0 00 0a e2 20 0e e2 20 0e 9a ad d9 9a ad d9 0a a5 50 0a a5 50 2f f6 62 2f f6 62 0a ff ff 65 18 81 fa f5 64 4f 66 66 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x013100 factory accel bias",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 00 31 01 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 00 31 01 00 00 00 00 00 00 00 00 00 00 00 00 00 30 f4 cc 3d a4 0e 75 3d 42 24 20 41 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x1fc000 user motion calibration",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 00 c0 1f 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 00 c0 1f 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x1fc040 user left stick (magic B2 A1)",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 40 c0 1f 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 40 c0 1f 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x1fc060 user stick? (research doc)",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 60 c0 1f 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 60 c0 1f 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "02/01 read 0x1fc080 user right stick (SDL)",
+    "request": "02 91 00 01 00 08 00 00 00 00 00 00 80 c0 1f 00",
+    "response": "02 01 00 01 00 f8 00 00 40 00 00 00 80 c0 1f 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+  },
+  {
+    "label": "07/01 unknown",
+    "request": "07 91 00 01 00 00 00 00",
+    "response": "07 01 00 01 00 f8 00 00 00"
+  },
+  {
+    "label": "0C/02 set feature mask 0x27",
+    "request": "0c 91 00 02 00 04 00 00 27 00 00 00",
+    "response": "0c 01 00 02 00 f8 00 00 00 00 00 00"
+  },
+  {
+    "label": "11/01 unknown",
+    "request": "11 91 00 01 00 00 00 00",
+    "response": "11 01 00 01 00 f8 00 00 01 00 00 00"
+  },
+  {
+    "label": "0A/08 rumble setup",
+    "request": "0a 91 00 08 00 14 00 00 01 ff ff ff ff ff ff ff ff 35 00 46 00 00 00 00 00 00 00 00",
+    "response": "0a 01 00 08 00 f8 00 00"
+  },
+  {
+    "label": "0C/04 enable features 0x27",
+    "request": "0c 91 00 04 00 04 00 00 27 00 00 00",
+    "response": "0c 01 00 04 00 f8 00 00 00 00 00 00"
+  },
+  {
+    "label": "01/0C unknown",
+    "request": "01 91 00 0c 00 00 00 00",
+    "response": "01 01 00 0c 00 f8 00 00 61 12 50 10"
+  },
+  {
+    "label": "01/01 enable rumble",
+    "request": "01 91 00 01 00 00 00 00",
+    "response": "01 04 00 01 00 f8 00 00"
+  },
+  {
+    "label": "08/02 grip buttons",
+    "request": "08 91 00 02 00 04 00 00 01 00 00 00",
+    "response": "08 04 00 02 00 f8 00 00"
+  },
+  {
+    "label": "03/0A select report 0x09",
+    "request": "03 91 00 0a 00 04 00 00 09 00 00 00",
+    "response": "03 01 00 0a 00 f8 00 00"
+  },
+  {
+    "label": "03/0D start USB HID output",
+    "request": "03 91 00 0d 00 08 00 00 01 00 ff ff ff ff ff ff",
+    "response": "03 01 00 0d 00 f8 00 00 01 00 00 00"
+  },
+  {
+    "label": "09/07 player LED 1",
+    "request": "09 91 00 07 00 08 00 00 01 00 00 00 00 00 00 00",
+    "response": "09 01 00 07 00 f8 00 00"
+  },
+  {
+    "label": "03/0A select report 0x05",
+    "request": "03 91 00 0a 00 04 00 00 05 00 00 00",
+    "response": "03 01 00 0a 00 f8 00 00"
+  },
+  {
+    "label": "03/0A select report 0x09",
+    "request": "03 91 00 0a 00 04 00 00 09 00 00 00",
+    "response": "03 01 00 0a 00 f8 00 00"
+  }
+]
