@@ -12,3 +12,11 @@ target_link_libraries(pad2link_protocol_tests PRIVATE pad2link::protocol GTest::
 pad2link_set_warnings(pad2link_protocol_tests)
 
 gtest_discover_tests(pad2link_protocol_tests DISCOVERY_MODE PRE_TEST)
+
+add_executable(pad2link_transport_tests
+    transport/setup_test.cpp
+)
+target_link_libraries(pad2link_transport_tests PRIVATE pad2link::transport GTest::gtest GTest::gtest_main)
+pad2link_set_warnings(pad2link_transport_tests)
+
+gtest_discover_tests(pad2link_transport_tests DISCOVERY_MODE PRE_TEST)

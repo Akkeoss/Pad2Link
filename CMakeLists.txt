@@ -32,6 +32,7 @@ if(WIN32)
 endif()
 
 add_subdirectory(src/protocol)
+add_subdirectory(src/transport)
 add_subdirectory(apps/cli)
 
 if(WIN32)

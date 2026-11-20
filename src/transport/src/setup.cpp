@@ -1,0 +1,113 @@
+#include "pad2link/transport/setup.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "pad2link/protocol/command.hpp"
+
+namespace pad2link::transport {
+
+namespace proto = pad2link::protocol;
+
+namespace {
+
+namespace flash_address {
+constexpr std::uint32_t kFactoryInfo = 0x13000;
+constexpr std::uint32_t kGyroBias = 0x13040;
+constexpr std::uint32_t kFactoryLeftStick = 0x13080;
+constexpr std::uint32_t kFactoryRightStick = 0x130C0;
+constexpr std::uint32_t kAccelBias = 0x13100;
+constexpr std::uint32_t kUserLeftStick = 0x1FC040;
+constexpr std::uint32_t kUserRightStick = 0x1FC080;
+}  // namespace flash_address
+
+// Sends a command and returns the response only if it answers that command.
+std::optional<std::vector<std::uint8_t>> exchange(Transport& transport, const proto::CommandBuffer& command) {
+    if (!command.ok()) {
+        return std::nullopt;
+    }
+    auto response = transport.command(command.view(), kDefaultCommandTimeoutMs);
+    if (!response || !is_response_to(*response, command.view())) {
+        return std::nullopt;
+    }
+    return response;
+}
+
+// Reads one 0x40-byte flash block into `out`. Returns false if the controller did not answer.
+bool read_flash_block(Transport& transport, std::uint32_t address, std::vector<std::uint8_t>& out) {
+    const auto response = exchange(transport, proto::make_read_flash_block(transport.kind(), address));
+    if (!response) {
+        return false;
+    }
+    const auto block = proto::parse_flash_block_response(*response);
+    if (!block) {
+        return false;
+    }
+    out.assign(block->begin(), block->end());
+    return true;
+}
+
+}  // namespace
+
+bool is_response_to(proto::ByteSpan response, proto::ByteSpan request) noexcept {
+    return response.size() >= proto::kCommandHeaderSize && request.size() >= proto::kCommandHeaderSize &&
+           response[0] == request[0] && response[3] == request[3];
+}
+
+DeviceInfo read_device_info(Transport& transport) {
+    DeviceInfo info;
+    if (const auto response = exchange(transport, proto::make_firmware_info(transport.kind()))) {
+        info.firmware = proto::parse_firmware_info_response(*response);
+    }
+
+    std::vector<std::uint8_t> block;
+    if (read_flash_block(transport, flash_address::kFactoryInfo, block)) {
+        info.serial = proto::parse_serial_number(block);
+    }
+    if (read_flash_block(transport, flash_address::kGyroBias, block)) {
+        info.gyro_bias = proto::parse_gyro_bias_block(block);
+    }
+    if (read_flash_block(transport, flash_address::kAccelBias, block)) {
+        info.accel_bias = proto::parse_accel_bias_block(block);
+    }
+
+    if (read_flash_block(transport, flash_address::kUserLeftStick, block)) {
+        info.left_stick = proto::parse_user_stick_block(block);
+        info.left_stick_user = info.left_stick.has_value();
+    }
+    if (!info.left_stick && read_flash_block(transport, flash_address::kFactoryLeftStick, block)) {
+        info.left_stick = proto::parse_factory_stick_block(block);
+    }
+    if (read_flash_block(transport, flash_address::kUserRightStick, block)) {
+        info.right_stick = proto::parse_user_stick_block(block);
+        info.right_stick_user = info.right_stick.has_value();
+    }
+    if (!info.right_stick && read_flash_block(transport, flash_address::kFactoryRightStick, block)) {
+        info.right_stick = proto::parse_factory_stick_block(block);
+    }
+    return info;
+}
+
+InitResult initialize_usb(Transport& transport, std::uint8_t player_leds) {
+    InitResult result;
+    const auto send = [&](const proto::CommandBuffer& command) {
+        ++result.sent;
+        if (exchange(transport, command)) {
+            ++result.answered;
+        }
+    };
+    for (const auto& command : proto::make_usb_init_sequence()) {
+        send(command);
+    }
+    send(proto::make_select_input_report(proto::Transport::Usb, proto::report_id::kPro));
+    send(proto::make_usb_start_hid_output());
+    send(proto::make_player_leds(proto::Transport::Usb, player_leds));
+    return result;
+}
+
+bool select_input_report(Transport& transport, std::uint8_t report_id) {
+    return exchange(transport, proto::make_select_input_report(transport.kind(), report_id)).has_value();
+}
+
+}  // namespace pad2link::transport
