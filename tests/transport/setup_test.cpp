@@ -142,6 +142,25 @@ TEST(Setup, InitializeUsbWithoutCommandAccessAnswersNothing) {
     EXPECT_FALSE(result.complete());
 }
 
+TEST(Setup, InitializeBleFollowsTheConsoleOrder) {
+    FakeTransport t;
+    const auto result = transport::initialize_ble(t, 0x03);
+    ASSERT_EQ(t.sent.size(), 5u);
+    // Command and subcommand of each request, and the Bluetooth transport byte everywhere.
+    const std::vector<std::pair<std::uint8_t, std::uint8_t>> expected = {
+        {0x07, 0x01}, {0x0C, 0x02}, {0x0A, 0x08}, {0x0C, 0x04}, {0x09, 0x07}};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(t.sent[i][0], expected[i].first) << "command " << i;
+        EXPECT_EQ(t.sent[i][3], expected[i].second) << "command " << i;
+        EXPECT_EQ(t.sent[i][2], 0x01) << "command " << i;
+    }
+    EXPECT_EQ(t.sent[1][8], 0x2F);  // feature mask
+    EXPECT_EQ(t.sent[3][8], 0x2F);
+    EXPECT_EQ(t.sent[4][8], 0x03);  // player 2 LEDs
+    EXPECT_EQ(t.sent[2], hex("0a 91 01 08 00 14 00 00 01 ff ff ff ff ff ff ff ff 35 00 46 00 00 00 00 00 00 00 00"));
+    EXPECT_TRUE(result.complete());
+}
+
 TEST(Setup, ReadDeviceInfoParsesRealResponses) {
     FakeTransport t;
     load_real_controller(t);
@@ -169,6 +188,7 @@ TEST(Setup, EverySetupCommandPassesTheSafetyPolicy) {
     load_real_controller(t);
     (void)transport::read_device_info(t);
     (void)transport::initialize_usb(t, 0x01);
+    (void)transport::initialize_ble(t, 0x01);
     (void)transport::select_input_report(t, 0x05);
     ASSERT_FALSE(t.sent.empty());
     for (const auto& command : t.sent) {

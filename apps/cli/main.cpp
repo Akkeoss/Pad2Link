@@ -20,7 +20,7 @@
 #ifdef _WIN32
 #include <windows.h>
 
-#include "dump_usb.hpp"
+#include "dump.hpp"
 #endif
 
 namespace proto = pad2link::protocol;
@@ -37,6 +37,7 @@ int usage() {
 #ifdef _WIN32
         "  pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble] [--no-init] [--hold]\n"
         "                          [--show-serial]\n"
+        "  pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8] [--rumble]\n"
         "  pad2link-cli watch --usb [--seconds N]\n"
 #endif
         "\n"
@@ -199,6 +200,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     if (command == "dump" && argc >= 3 && std::string_view(argv[2]) == "--usb") {
         return pad2link::cli::cmd_dump_usb(argc, argv);
+    }
+    if (command == "dump" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_dump_ble(argc, argv);
     }
     if (command == "watch" && argc >= 3 && std::string_view(argv[2]) == "--usb") {
         return pad2link::cli::cmd_watch_usb(argc, argv);

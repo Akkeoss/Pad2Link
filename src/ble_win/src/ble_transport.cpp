@@ -1,0 +1,407 @@
+// BleTransport: GATT client for the controller's custom service.
+//   commands   write without response on 649d4ac9-...-f005
+//   responses  notifications on c765a961-...-836a (header at 0), and on the extended response
+//              506d9f7d-...-57e0 (zero prefix before the header) which the console uses
+//   inputs     notifications on the report 0x05 or 0x09 characteristic; the report ID, absent
+//              over Bluetooth, is prepended so that consumers see USB framing
+//   rumble     write without response on cc483f51-...-2b05: 00 + left block + right block
+// WinRT calls are blocking (.get()) on the caller's thread; notifications arrive on the WinRT
+// thread pool.
+#include <winrt/Windows.Devices.Bluetooth.GenericAttributeProfile.h>
+#include <winrt/Windows.Devices.Bluetooth.h>
+#include <winrt/Windows.Foundation.Collections.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "pad2link/ble_win/ble_transport.hpp"
+#include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/report.hpp"
+#include "pad2link/protocol/rumble.hpp"
+#include "pad2link/transport/setup.hpp"
+#include "winrt_util.hpp"
+
+namespace pad2link::ble_win {
+
+namespace {
+
+namespace proto = pad2link::protocol;
+using namespace winrt::Windows::Devices::Bluetooth;
+using namespace winrt::Windows::Devices::Bluetooth::GenericAttributeProfile;
+
+using Characteristic = GattCharacteristic;
+
+class WinRtBleTransport final : public BleTransport {
+public:
+    WinRtBleTransport(BluetoothLEDevice device, GattSession session, InputChannel input)
+        : device_(std::move(device)), session_(std::move(session)), input_channel_(input) {}
+
+    ~WinRtBleTransport() override {
+        stop();
+        try {
+            if (response_) {
+                response_.ValueChanged(response_token_);
+            }
+            if (extended_response_) {
+                extended_response_.ValueChanged(extended_token_);
+            }
+            device_.ConnectionStatusChanged(status_token_);
+            low_latency_request_ = nullptr;
+            session_.MaintainConnection(false);
+            session_.Close();
+            device_.Close();
+        } catch (const winrt::hresult_error&) {
+            // The link may already be gone; nothing else to release.
+        }
+    }
+
+    WinRtBleTransport(const WinRtBleTransport&) = delete;
+    WinRtBleTransport& operator=(const WinRtBleTransport&) = delete;
+
+    // Finds the characteristics and enables the response notifications.
+    bool setup(std::string& error) {
+        try {
+            status_token_ = device_.ConnectionStatusChanged(
+                [this](const BluetoothLEDevice& device, const winrt::Windows::Foundation::IInspectable&) {
+                    connected_ = device.ConnectionStatus() == BluetoothConnectionStatus::Connected;
+                    if (!connected_) {
+                        set_error("controller disconnected");
+                    }
+                });
+            const auto services =
+                device_.GetGattServicesForUuidAsync(parse_uuid(proto::gatt::kService), BluetoothCacheMode::Uncached)
+                    .get();
+            if (services.Status() != GattCommunicationStatus::Success || services.Services().Size() == 0) {
+                error = "controller GATT service not found (" + status_text(services.Status()) + ")";
+                return false;
+            }
+            const auto characteristics =
+                services.Services().GetAt(0).GetCharacteristicsAsync(BluetoothCacheMode::Uncached).get();
+            if (characteristics.Status() != GattCommunicationStatus::Success) {
+                error = "cannot list the controller characteristics (" + status_text(characteristics.Status()) + ")";
+                return false;
+            }
+            for (const auto& c : characteristics.Characteristics()) {
+                const auto uuid = c.Uuid();
+                if (uuid == parse_uuid(proto::gatt::kCommandWrite)) {
+                    command_ = c;
+                } else if (uuid == parse_uuid(proto::gatt::kCommandResponse)) {
+                    response_ = c;
+                } else if (uuid == parse_uuid(proto::gatt::kExtendedResponse)) {
+                    extended_response_ = c;
+                } else if (uuid == parse_uuid(proto::gatt::kRumbleOutput)) {
+                    rumble_ = c;
+                } else if (uuid == parse_uuid(proto::gatt::kInputUnified)) {
+                    input_unified_ = c;
+                } else if (uuid == parse_uuid(proto::gatt::kInputPro)) {
+                    input_pro_ = c;
+                }
+            }
+            if (!command_ || !response_) {
+                error = "command characteristics missing";
+                return false;
+            }
+            response_token_ = response_.ValueChanged(
+                [this](const Characteristic&, const GattValueChangedEventArgs& args) { on_response(args, 0); });
+            if (!enable_notifications(response_, error)) {
+                return false;
+            }
+            if (extended_response_) {
+                extended_token_ = extended_response_.ValueChanged(
+                    [this](const Characteristic&, const GattValueChangedEventArgs& args) {
+                        on_response(args, proto::gatt::kExtendedResponsePrefix);
+                    });
+                std::string ignored;
+                (void)enable_notifications(extended_response_, ignored);
+            }
+            connected_ = device_.ConnectionStatus() == BluetoothConnectionStatus::Connected;
+            return true;
+        } catch (const winrt::hresult_error& e) {
+            error = describe("GATT setup failed", e);
+            return false;
+        }
+    }
+
+    proto::Transport kind() const noexcept override { return proto::Transport::Bluetooth; }
+    bool acquire_commands() override { return connected(); }
+    void release_commands() override {}
+    bool has_commands() const noexcept override { return connected(); }
+
+    std::optional<std::vector<std::uint8_t>> command(proto::ByteSpan request, unsigned timeout_ms) override {
+        std::lock_guard command_lock(command_mutex_);
+        {
+            std::lock_guard lock(response_mutex_);
+            pending_.assign(request.begin(), request.end());
+            response_bytes_.reset();
+        }
+        if (!write(command_, request.data(), request.size(), "command write")) {
+            return std::nullopt;
+        }
+        std::unique_lock lock(response_mutex_);
+        if (!response_ready_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+                                      [this] { return response_bytes_.has_value(); })) {
+            pending_.clear();
+            lock.unlock();
+            set_error("command timed out");
+            return std::nullopt;
+        }
+        pending_.clear();
+        return std::move(response_bytes_);
+    }
+
+    bool rumble(const proto::HdRumble& left, const proto::HdRumble& right) override {
+        if (!rumble_) {
+            set_error("rumble characteristic missing");
+            return false;
+        }
+        std::array<std::uint8_t, proto::kRumbleReportMinSize> report{};
+        std::uint8_t sequence = 0;
+        {
+            std::lock_guard lock(rumble_mutex_);
+            sequence = rumble_sequence_;
+            rumble_sequence_ = static_cast<std::uint8_t>((rumble_sequence_ + 1) & 0x0F);
+        }
+        if (proto::build_pro_rumble_report(report, proto::Framing::WithoutReportId, sequence, left, right) == 0) {
+            return false;
+        }
+        return write(rumble_, report.data(), report.size(), "rumble write");
+    }
+
+    bool start(transport::ReportHandler handler) override {
+        auto& input = input_channel_ == InputChannel::Unified05 ? input_unified_ : input_pro_;
+        if (!input) {
+            set_error("input report characteristic missing");
+            return false;
+        }
+        if (input_) {
+            return false;  // already started
+        }
+        handler_ = std::move(handler);
+        report_id_ = input_channel_ == InputChannel::Unified05 ? proto::report_id::kUnified : proto::report_id::kPro;
+        try {
+            if (input_channel_ == InputChannel::Pro09) {
+                enable_pro_report_rate(input);
+            }
+            input_token_ = input.ValueChanged(
+                [this](const Characteristic&, const GattValueChangedEventArgs& args) { on_input(args); });
+            std::string error;
+            if (!enable_notifications(input, error)) {
+                input.ValueChanged(input_token_);
+                set_error(error);
+                return false;
+            }
+            input_ = input;
+            return true;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe("cannot start input reports", e));
+            return false;
+        }
+    }
+
+    void stop() override {
+        if (!input_) {
+            return;
+        }
+        try {
+            input_.ValueChanged(input_token_);
+            input_.WriteClientCharacteristicConfigurationDescriptorAsync(
+                      GattClientCharacteristicConfigurationDescriptorValue::None)
+                .get();
+        } catch (const winrt::hresult_error&) {
+            // Disconnected: nothing to switch off.
+        }
+        input_ = nullptr;
+    }
+
+    bool connected() const noexcept override { return connected_.load(); }
+
+    std::string last_error() const override {
+        std::lock_guard lock(error_mutex_);
+        return error_;
+    }
+
+    bool request_low_latency() override {
+        try {
+            low_latency_request_ =
+                device_.RequestPreferredConnectionParameters(BluetoothLEPreferredConnectionParameters::ThroughputOptimized());
+            return low_latency_request_ != nullptr;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe("connection parameters request failed", e));
+            return false;
+        }
+    }
+
+    std::optional<double> connection_interval_ms() override {
+        try {
+            const auto parameters = device_.GetConnectionParameters();
+            return parameters.ConnectionInterval() * 1.25;  // units of 1.25 ms
+        } catch (const winrt::hresult_error&) {
+            return std::nullopt;
+        }
+    }
+
+private:
+    static std::string status_text(GattCommunicationStatus status) {
+        switch (status) {
+            case GattCommunicationStatus::Success: return "success";
+            case GattCommunicationStatus::Unreachable: return "unreachable";
+            case GattCommunicationStatus::ProtocolError: return "protocol error";
+            case GattCommunicationStatus::AccessDenied: return "access denied, another program may hold the controller";
+        }
+        return "unknown status";
+    }
+
+    void set_error(std::string message) {
+        std::lock_guard lock(error_mutex_);
+        error_ = std::move(message);
+    }
+
+    bool enable_notifications(const Characteristic& characteristic, std::string& error) {
+        const auto status = characteristic
+                                .WriteClientCharacteristicConfigurationDescriptorAsync(
+                                    GattClientCharacteristicConfigurationDescriptorValue::Notify)
+                                .get();
+        if (status != GattCommunicationStatus::Success) {
+            error = "cannot enable notifications (" + status_text(status) + ")";
+            return false;
+        }
+        return true;
+    }
+
+    // The console writes 85 00 to the "report rate" descriptor of the report 0x09 characteristic
+    // (handle 0x0010) before enabling its notifications.
+    void enable_pro_report_rate(const Characteristic& input) {
+        const auto descriptors =
+            input.GetDescriptorsForUuidAsync(parse_uuid(proto::gatt::kReportRateDescriptor), BluetoothCacheMode::Uncached)
+                .get();
+        if (descriptors.Status() == GattCommunicationStatus::Success && descriptors.Descriptors().Size() > 0) {
+            const std::array<std::uint8_t, 2> rate = {0x85, 0x00};
+            descriptors.Descriptors().GetAt(0).WriteValueWithResultAsync(to_buffer(rate.data(), rate.size())).get();
+        }
+    }
+
+    bool write(const Characteristic& characteristic, const std::uint8_t* data, std::size_t size, const char* what) {
+        try {
+            std::lock_guard lock(write_mutex_);
+            const auto result = characteristic
+                                    .WriteValueWithResultAsync(to_buffer(data, size), GattWriteOption::WriteWithoutResponse)
+                                    .get();
+            if (result.Status() != GattCommunicationStatus::Success) {
+                set_error(std::string(what) + " failed (" + status_text(result.Status()) + ")");
+                return false;
+            }
+            return true;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe(what, e));
+            return false;
+        }
+    }
+
+    void on_response(const GattValueChangedEventArgs& args, std::size_t prefix) {
+        const auto bytes = to_bytes(args.CharacteristicValue());
+        std::lock_guard lock(response_mutex_);
+        if (pending_.empty() || response_bytes_) {
+            return;
+        }
+        // Extended responses carry a zero prefix whose length varies between descriptions
+        // (0x0E or 0x0F bytes): accept the header at either offset.
+        for (const std::size_t offset : {prefix, prefix + 1}) {
+            if (offset > bytes.size()) {
+                break;
+            }
+            const proto::ByteSpan candidate(bytes.data() + offset, bytes.size() - offset);
+            if (transport::is_response_to(candidate, pending_)) {
+                response_bytes_.emplace(candidate.begin(), candidate.end());
+                response_ready_.notify_one();
+                return;
+            }
+            if (prefix == 0) {
+                break;
+            }
+        }
+    }
+
+    void on_input(const GattValueChangedEventArgs& args) {
+        const auto received_at = transport::Clock::now();
+        const auto value = args.CharacteristicValue();
+        input_buffer_.resize(value.Length() + 1);
+        input_buffer_[0] = report_id_;  // USB framing for every consumer
+        if (value.Length() != 0) {
+            winrt::Windows::Storage::Streams::DataReader::FromBuffer(value).ReadBytes(
+                winrt::array_view<std::uint8_t>(input_buffer_.data() + 1, input_buffer_.data() + input_buffer_.size()));
+        }
+        if (handler_) {
+            handler_(transport::InputReport{proto::ByteSpan(input_buffer_.data(), input_buffer_.size()), received_at});
+        }
+    }
+
+    BluetoothLEDevice device_;
+    GattSession session_;
+    InputChannel input_channel_;
+    BluetoothLEPreferredConnectionParametersRequest low_latency_request_{nullptr};
+
+    Characteristic command_{nullptr};
+    Characteristic response_{nullptr};
+    Characteristic extended_response_{nullptr};
+    Characteristic rumble_{nullptr};
+    Characteristic input_unified_{nullptr};
+    Characteristic input_pro_{nullptr};
+    Characteristic input_{nullptr};  // the started one
+
+    winrt::event_token status_token_{};
+    winrt::event_token response_token_{};
+    winrt::event_token extended_token_{};
+    winrt::event_token input_token_{};
+
+    std::mutex command_mutex_;  // one command at a time
+    std::mutex response_mutex_;
+    std::condition_variable response_ready_;
+    std::vector<std::uint8_t> pending_;
+    std::optional<std::vector<std::uint8_t>> response_bytes_;
+
+    std::mutex write_mutex_;
+    std::mutex rumble_mutex_;
+    std::uint8_t rumble_sequence_ = 0;
+
+    transport::ReportHandler handler_;
+    std::uint8_t report_id_ = 0;
+    std::vector<std::uint8_t> input_buffer_;  // notifications of one characteristic are serialised
+    std::atomic<bool> connected_{false};
+
+    mutable std::mutex error_mutex_;
+    std::string error_;
+};
+
+}  // namespace
+
+std::unique_ptr<BleTransport> connect_ble_transport(std::uint64_t address, InputChannel input, std::string& error) {
+    ensure_apartment();
+    try {
+        auto device = BluetoothLEDevice::FromBluetoothAddressAsync(address).get();
+        if (!device) {
+            error = "controller not reachable (turned off, or out of range)";
+            return nullptr;
+        }
+        auto session = GattSession::FromDeviceIdAsync(device.BluetoothDeviceId()).get();
+        session.MaintainConnection(true);
+        auto transport = std::make_unique<WinRtBleTransport>(std::move(device), std::move(session), input);
+        if (!transport->setup(error)) {
+            return nullptr;
+        }
+        return transport;
+    } catch (const winrt::hresult_error& e) {
+        error = describe("Bluetooth connection failed", e);
+        return nullptr;
+    }
+}
+
+}  // namespace pad2link::ble_win

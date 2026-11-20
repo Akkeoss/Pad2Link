@@ -1,6 +1,7 @@
 # Portable protocol library: no OS dependency, no exceptions, no RTTI, no heap allocation.
 # Meant to be reusable as-is on Linux/macOS and on an ESP32 / nRF52840 dongle firmware.
 add_library(pad2link_protocol STATIC
+    src/advertisement.cpp
     src/aes128.cpp
     src/calibration.cpp
     src/command.cpp

@@ -2,6 +2,7 @@ find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
 add_executable(pad2link_protocol_tests
+    protocol/advertisement_test.cpp
     protocol/aes_pairing_test.cpp
     protocol/calibration_test.cpp
     protocol/commands_test.cpp

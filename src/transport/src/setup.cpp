@@ -106,6 +106,29 @@ InitResult initialize_usb(Transport& transport, std::uint8_t player_leds) {
     return result;
 }
 
+InitResult initialize_ble(Transport& transport, std::uint8_t player_leds) {
+    constexpr auto bt = proto::Transport::Bluetooth;
+    InitResult result;
+    const auto send = [&](const proto::CommandBuffer& command) {
+        ++result.sent;
+        if (exchange(transport, command)) {
+            ++result.answered;
+        }
+    };
+    send(proto::make_command(proto::cmd::kUnknown07, 0x01, bt));  // 07/01, first command of the console
+    send(proto::make_set_feature_mask(bt, proto::feature::kBluetoothDefault));
+    // Same rumble setup payload as over USB, with the Bluetooth transport byte.
+    for (auto command : proto::make_usb_init_sequence()) {
+        if (command.ok() && command.bytes[0] == proto::cmd::kVibration && command.bytes[3] == 0x08) {
+            proto::set_transport(command.bytes, bt);
+            send(command);
+        }
+    }
+    send(proto::make_enable_features(bt, proto::feature::kBluetoothDefault));
+    send(proto::make_player_leds(bt, player_leds));
+    return result;
+}
+
 bool select_input_report(Transport& transport, std::uint8_t report_id) {
     return exchange(transport, proto::make_select_input_report(transport.kind(), report_id)).has_value();
 }

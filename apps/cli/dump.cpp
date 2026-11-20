@@ -1,6 +1,9 @@
-// pad2link-cli dump --usb: identifies a controller plugged over USB, runs the start-up
-// sequence, then prints the decoded input reports, their rate and jitter (Windows only).
-#include "dump_usb.hpp"
+// pad2link-cli dump --usb / --ble: identifies a controller, runs the start-up sequence, then
+// prints the decoded input reports, their rate and jitter. watch --usb: plug events.
+// Windows only.
+#include "dump.hpp"
+
+#include <windows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +25,8 @@
 #include "pad2link/protocol/ids.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
+#include "pad2link/ble_win/ble_transport.hpp"
+#include "pad2link/protocol/advertisement.hpp"
 #include "pad2link/transport/setup.hpp"
 #include "pad2link/usb_win/device_watcher.hpp"
 #include "pad2link/usb_win/usb_transport.hpp"
@@ -42,11 +47,19 @@ extern "C" void on_interrupt(int) { g_interrupted = true; }
 // Ctrl+C terminates a Windows program without running its handler (ping.exe behaves the same),
 // so cleanup and statistics would be lost: Enter always works. EOF on stdin is ignored, so a
 // redirected or closed stdin does not stop anything.
+// The reader uses ReadFile, not the C runtime: a thread blocked in getchar() holds the stdin
+// lock, and the runtime's exit then waits for it forever. ExitProcess simply ends this thread.
 void install_stop_requests() {
     std::signal(SIGINT, on_interrupt);
     std::thread([] {
-        for (int c = std::getchar(); c != EOF; c = std::getchar()) {
-            if (c == '\n' || c == 'q') {
+        const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+        if (input == nullptr || input == INVALID_HANDLE_VALUE) {
+            return;
+        }
+        char c = 0;
+        DWORD read = 0;
+        while (ReadFile(input, &c, 1, &read, nullptr) && read == 1) {
+            if (c == '\n' || c == '\r' || c == 'q') {
                 g_interrupted = true;
                 return;
             }
@@ -62,14 +75,24 @@ struct Options {
     bool imu = false;       // stream report 0x05 (documented IMU) instead of 0x09
     bool rumble = false;
     bool show_serial = false;
+    double scan_seconds = 30.0;  // Bluetooth only
+    bool pro_report = false;     // Bluetooth: report 0x09 instead of 0x05
 };
 
 std::optional<Options> parse_options(int argc, char** argv) {
     Options o;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--usb") {
+        if (arg == "--usb" || arg == "--ble") {
             continue;
+        } else if (arg == "--scan" && i + 1 < argc) {
+            o.scan_seconds = std::atof(argv[++i]);
+        } else if (arg == "--report" && i + 1 < argc) {
+            const std::string_view report = argv[++i];
+            if (report != "05" && report != "09") {
+                return std::nullopt;
+            }
+            o.pro_report = report == "09";
         } else if (arg == "--seconds" && i + 1 < argc) {
             o.seconds = std::atof(argv[++i]);
         } else if (arg == "--player" && i + 1 < argc) {
@@ -88,7 +111,7 @@ std::optional<Options> parse_options(int argc, char** argv) {
             return std::nullopt;
         }
     }
-    if (o.player < 1 || o.player > 8 || o.seconds < 0) {
+    if (o.player < 1 || o.player > 8 || o.seconds < 0 || o.scan_seconds <= 0) {
         return std::nullopt;
     }
     return o;
@@ -242,6 +265,50 @@ void rumble_pulse(transport::Transport& usb) {
     std::printf("Rumble       %s\n", ok ? "400 ms pulse sent" : usb.last_error().c_str());
 }
 
+// Prints the latest state when buttons change and twice a second, until the time is up, Enter
+// is pressed or the controller disconnects; then the rate and jitter.
+void stream_reports(transport::Transport& transport, Monitor& monitor, const transport::DeviceInfo& info,
+                    double seconds) {
+    install_stop_requests();
+    if (seconds > 0) {
+        std::printf("Streaming    %.0f s (Enter to stop)\n", seconds);
+    } else {
+        std::printf("Streaming    until Enter\n");
+    }
+    const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                        std::chrono::duration<double>(seconds));
+    std::uint32_t shown_buttons = 0xFFFFFFFF;
+    auto next_line = Clock::now();
+    while (!g_interrupted && (seconds == 0 || Clock::now() < end) && transport.connected()) {
+        std::optional<proto::InputState> state;
+        {
+            std::lock_guard lock(monitor.mutex);
+            state = monitor.latest;
+        }
+        const auto now = Clock::now();
+        if (state && (state->buttons != shown_buttons || now >= next_line)) {
+            print_state_line(*state, info);
+            shown_buttons = state->buttons;
+            next_line = now + 500ms;
+        }
+        std::this_thread::sleep_for(20ms);
+    }
+    transport.stop();
+    if (!transport.connected()) {
+        std::printf("Disconnected %s\n", transport.last_error().c_str());
+    }
+    print_statistics(monitor);
+}
+
+std::string format_address(std::uint64_t address) {
+    char text[18];
+    std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X", static_cast<unsigned>((address >> 40) & 0xFF),
+                  static_cast<unsigned>((address >> 32) & 0xFF), static_cast<unsigned>((address >> 24) & 0xFF),
+                  static_cast<unsigned>((address >> 16) & 0xFF), static_cast<unsigned>((address >> 8) & 0xFF),
+                  static_cast<unsigned>(address & 0xFF));
+    return text;
+}
+
 }  // namespace
 
 int cmd_dump_usb(int argc, char** argv) {
@@ -249,7 +316,9 @@ int cmd_dump_usb(int argc, char** argv) {
     if (!options) {
         std::fprintf(stderr,
                      "Usage: pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble]\n"
-                     "                           [--no-init] [--hold] [--show-serial]\n");
+                     "                           [--no-init] [--hold] [--show-serial]\n"
+                     "       pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8]\n"
+                     "                           [--rumble] [--show-serial]\n");
         return 2;
     }
 
@@ -305,41 +374,76 @@ int cmd_dump_usb(int argc, char** argv) {
         rumble_pulse(*usb);
     }
 
-    install_stop_requests();
-    if (options->seconds > 0) {
-        std::printf("Streaming    %.0f s (Enter to stop)\n", options->seconds);
-    } else {
-        std::printf("Streaming    until Enter\n");
-    }
-    const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                        std::chrono::duration<double>(options->seconds));
-    std::uint32_t shown_buttons = 0xFFFFFFFF;
-    auto next_line = Clock::now();
-    while (!g_interrupted && (options->seconds == 0 || Clock::now() < end) && usb->connected()) {
-        std::optional<proto::InputState> state;
-        {
-            std::lock_guard lock(monitor.mutex);
-            state = monitor.latest;
-        }
-        const auto now = Clock::now();
-        if (state && (state->buttons != shown_buttons || now >= next_line)) {
-            print_state_line(*state, info);
-            shown_buttons = state->buttons;
-            next_line = now + 500ms;
-        }
-        std::this_thread::sleep_for(20ms);
-    }
-    usb->stop();
-    if (!usb->connected()) {
-        std::printf("Disconnected %s\n", usb->last_error().c_str());
-    }
-    print_statistics(monitor);
+    stream_reports(*usb, monitor, info, options->seconds);
 
     if (selected_unified) {
         const bool restored = transport::select_input_report(*usb, proto::report_id::kPro);
         std::printf("Report       0x09 %s\n", restored ? "restored" : "NOT restored");
     }
     usb->release_commands();
+    return 0;
+}
+
+int cmd_dump_ble(int argc, char** argv) {
+    const auto options = parse_options(argc, argv);
+    if (!options || options->imu || options->hold || !options->init) {
+        std::fprintf(stderr, "Usage: pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8]\n"
+                             "                           [--rumble] [--show-serial]\n");
+        return 2;
+    }
+    std::string error;
+    const auto adapter = ble_win::default_adapter(error);
+    if (!adapter) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Adapter      %s%s\n", format_address(adapter->address).c_str(),
+                adapter->low_energy ? "" : "  (no Bluetooth LE support!)");
+    std::printf("Scanning     up to %.0f s: unplug the USB cable, then press the SYNC button on the top\n",
+                options->scan_seconds);
+    const auto found = ble_win::scan_for_controller(
+        std::chrono::milliseconds(static_cast<long long>(options->scan_seconds * 1000)), adapter->address, error);
+    if (!found) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    const auto& ad = found->advertisement;
+    std::printf("Controller   %s, RSSI %d dBm, %s\n", format_address(found->address).c_str(), found->rssi_dbm,
+                !ad.host ? "discovery advertisement (pairing mode)"
+                : ad.wake ? "wake advertisement for this PC"
+                          : "reconnection advertisement for this PC");
+
+    const auto channel = options->pro_report ? ble_win::InputChannel::Pro09 : ble_win::InputChannel::Unified05;
+    auto ble = ble_win::connect_ble_transport(found->address, channel, error);
+    if (!ble) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Connected    GATT channels ready, no Windows pairing\n");
+
+    const auto info = transport::read_device_info(*ble);
+    print_device_info(info, options->show_serial);
+    const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(options->player - 1)];
+    const auto result = transport::initialize_ble(*ble, pattern);
+    std::printf("Init         %zu/%zu commands answered, player %d LEDs%s\n", result.answered, result.sent,
+                options->player, result.answered == 0 ? std::string("  (" + ble->last_error() + ")").c_str() : "");
+
+    Monitor monitor;
+    if (!ble->start([&monitor](const transport::InputReport& report) { monitor.on_report(report); })) {
+        std::fprintf(stderr, "error: %s\n", ble->last_error().c_str());
+        return 1;
+    }
+    std::printf("Reports      0x%02X notifications enabled\n", options->pro_report ? 0x09 : 0x05);
+    const bool requested = ble->request_low_latency();
+    std::this_thread::sleep_for(1500ms);  // let Windows renegotiate before measuring
+    if (const auto interval = ble->connection_interval_ms()) {
+        std::printf("Link         connection interval %.2f ms%s\n", *interval,
+                    requested ? " (low latency requested)" : "  (low latency request not supported)");
+    }
+    if (options->rumble) {
+        rumble_pulse(*ble);
+    }
+    stream_reports(*ble, monitor, info, options->seconds);
     return 0;
 }
 

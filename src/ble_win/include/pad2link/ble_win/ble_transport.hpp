@@ -1,0 +1,57 @@
+// Bluetooth LE back end for Windows (C++/WinRT), without Windows pairing: the controller
+// rejects SMP and drops the link if Windows tries it. The GATT channels are reached through
+// BluetoothLEDevice::FromBluetoothAddressAsync on an unpaired device, as switch2-native-bridge
+// does. No Windows/WinRT header leaks from this file.
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "pad2link/protocol/advertisement.hpp"
+#include "pad2link/transport/transport.hpp"
+
+namespace pad2link::ble_win {
+
+struct AdapterInfo {
+    std::uint64_t address = 0;  // 48-bit, most significant byte first
+    bool low_energy = false;
+};
+
+// Default Bluetooth adapter, or nullopt (no adapter, or radio unavailable). Fills `error`.
+[[nodiscard]] std::optional<AdapterInfo> default_adapter(std::string& error);
+
+struct FoundController {
+    std::uint64_t address = 0;
+    protocol::ControllerAdvertisement advertisement;
+    std::int16_t rssi_dbm = 0;
+};
+
+// Waits for a Switch 2 Pro Controller advertisement: a discovery advertisement (SYNC button),
+// or a reconnection to `host_address` (ignored when 0). Reconnections to another host (a
+// console) are skipped. Returns nullopt on timeout or error (`error` says which).
+[[nodiscard]] std::optional<FoundController> scan_for_controller(std::chrono::milliseconds timeout,
+                                                                 std::uint64_t host_address, std::string& error);
+
+enum class InputChannel {
+    Unified05,  // report 0x05, documented IMU (ab7de9be-...-7fd2)
+    Pro09,      // report 0x09 (7492866c-...-c0f8), enabled with 85 00 on the report rate descriptor
+};
+
+class BleTransport : public transport::Transport {
+public:
+    // Asks Windows for the shortest connection interval (Windows 11 API). The request stays
+    // active for the life of the transport. Returns false if the system does not support it.
+    virtual bool request_low_latency() = 0;
+    // Current connection interval in milliseconds, if Windows exposes it.
+    [[nodiscard]] virtual std::optional<double> connection_interval_ms() = 0;
+};
+
+// Connects to the controller and enables its command channel. Input reports start with
+// Transport::start(). Returns nullptr and fills `error` on failure.
+[[nodiscard]] std::unique_ptr<BleTransport> connect_ble_transport(std::uint64_t address, InputChannel input,
+                                                                  std::string& error);
+
+}  // namespace pad2link::ble_win

@@ -62,6 +62,20 @@ if [[ ! -d "$XWIN_DIR/sdk/include" ]]; then
         splat --include-debug-libs --output "$XWIN_DIR"
 fi
 
+# xwin lowercases every header and only symlinks the casings the SDK itself includes. C++/WinRT
+# top-level headers (winrt/Windows.Devices.Bluetooth.Advertisement.h, ...) need their canonical
+# casing, which the winrt/impl/ file names carry.
+cppwinrt="$XWIN_DIR/sdk/include/cppwinrt/winrt"
+if [[ -d "$cppwinrt/impl" ]]; then
+    for impl in "$cppwinrt"/impl/*.0.h; do
+        name="$(basename "$impl" .0.h).h"
+        lower="${name,,}"
+        if [[ "$name" != "$lower" && ! -e "$cppwinrt/$name" && -e "$cppwinrt/$lower" ]]; then
+            ln -s "$lower" "$cppwinrt/$name"
+        fi
+    done
+fi
+
 echo "==> vcpkg in $VCPKG_DIR"
 if [[ ! -x "$VCPKG_DIR/vcpkg" ]]; then
     [[ -d "$VCPKG_DIR/.git" ]] || git clone https://github.com/microsoft/vcpkg.git "$VCPKG_DIR"
