@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "pad2link",
+  "version-semver": "0.1.0",
+  "description": "Nintendo Switch 2 Pro Controller support for Windows (Bluetooth LE and USB)",
+  "license": "MIT",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    "gtest",
+    { "name": "cppwinrt", "platform": "windows" },
+    { "name": "imgui", "features": [ "dx11-binding", "win32-binding" ], "platform": "windows" },
+    { "name": "implot", "platform": "windows" },
+    { "name": "nanosvg", "platform": "windows" },
+    { "name": "opus", "platform": "windows" },
+    { "name": "spdlog", "platform": "windows" },
+    { "name": "tomlplusplus", "platform": "windows" }
+  ]
+}

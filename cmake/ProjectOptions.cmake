@@ -1,0 +1,37 @@
+# Shared compiler settings for Pad2Link targets.
+
+if(PAD2LINK_ENABLE_SANITIZERS)
+    if(MSVC)
+        add_compile_options(/fsanitize=address /Zi)
+    else()
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+        add_link_options(-fsanitize=address,undefined)
+    endif()
+endif()
+
+if(MSVC)
+    # Static CRT: single-file executables, matches the x64-windows-static vcpkg triplet.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+endif()
+
+function(pad2link_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus
+            $<$<BOOL:${PAD2LINK_WARNINGS_AS_ERRORS}>:/WX>)
+    else()
+        target_compile_options(${target} PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast
+            -Wnon-virtual-dtor -Wcast-align -Wnull-dereference -Wdouble-promotion -Wformat=2
+            $<$<BOOL:${PAD2LINK_WARNINGS_AS_ERRORS}>:-Werror>)
+    endif()
+endfunction()
+
+# Portable, firmware-friendly code: no exceptions, no RTTI.
+function(pad2link_no_exceptions_no_rtti target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /GR-)
+    else()
+        target_compile_options(${target} PRIVATE -fno-exceptions -fno-rtti)
+    endif()
+endfunction()
