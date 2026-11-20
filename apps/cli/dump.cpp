@@ -177,6 +177,10 @@ struct Monitor {
     std::optional<Clock::time_point> first;
     std::optional<Clock::time_point> last;
     std::vector<double> intervals_ms;
+    // Report 0x05 carries a millisecond timestamp: its spacing tells reports the controller never
+    // sent apart from reports lost or delayed on the way.
+    std::optional<std::uint32_t> last_counter;
+    std::vector<double> controller_spacing_ms;
 
     void on_report(const transport::InputReport& report) {
         const auto state = proto::parse_usb_report(report.bytes);
@@ -189,6 +193,14 @@ struct Monitor {
         }
         last = report.received;
         if (state) {
+            if (state->report_id == proto::report_id::kUnified) {
+                if (last_counter) {
+                    controller_spacing_ms.push_back(static_cast<double>(state->counter - *last_counter));
+                }
+                last_counter = state->counter;
+            } else {
+                last_counter.reset();
+            }
             latest = state;
         } else {
             ++undecoded;
@@ -248,6 +260,19 @@ void print_statistics(Monitor& monitor) {
     std::printf("Reports      %zu in %.2f s = %.1f Hz, interval p50 %.2f ms, p99 %.2f ms, max %.2f ms%s\n",
                 monitor.count, span_s, static_cast<double>(monitor.count - 1) / span_s, percentile(0.50),
                 percentile(0.99), sorted.back(), monitor.undecoded != 0 ? " (some undecoded)" : "");
+    if (monitor.controller_spacing_ms.size() >= 2) {
+        auto spacing = monitor.controller_spacing_ms;
+        std::sort(spacing.begin(), spacing.end());
+        const double nominal = spacing[spacing.size() / 2];
+        std::size_t missing = 0;
+        for (const double gap : spacing) {
+            if (nominal > 0 && gap > 1.5 * nominal) {
+                missing += static_cast<std::size_t>(gap / nominal + 0.5) - 1;
+            }
+        }
+        std::printf("Controller   timestamps every %.0f ms (p50), max gap %.0f ms, ~%zu report(s) missing\n", nominal,
+                    spacing.back(), missing);
+    }
 }
 
 void rumble_pulse(transport::Transport& usb) {
