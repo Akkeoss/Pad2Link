@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -159,6 +160,57 @@ TEST(Setup, InitializeBleFollowsTheConsoleOrder) {
     EXPECT_EQ(t.sent[4][8], 0x03);  // player 2 LEDs
     EXPECT_EQ(t.sent[2], hex("0a 91 01 08 00 14 00 00 01 ff ff ff ff ff ff ff ff 35 00 46 00 00 00 00 00 00 00 00"));
     EXPECT_TRUE(result.complete());
+}
+
+TEST(Setup, PairingSendsTheFourStepsInOrder) {
+    FakeTransport t;
+    const proto::BdAddr host{0xB4, 0x8C, 0x9D, 0x2D, 0x3D, 0xB6};
+    const proto::Key128 a1{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    const proto::Key128 a2{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+    // The controller answers 15/04 with its fixed key half and 15/02 with the confirmation.
+    auto keys = hex("15 01 01 04 00 f8 00 00 00");
+    keys.insert(keys.end(), proto::kControllerKeyB1.begin(), proto::kControllerKeyB1.end());
+    t.responses[{0x15, 0x04}] = keys;
+    const auto b2 = proto::compute_confirmation(proto::derive_ltk(a1), a2);
+    auto confirmation = hex("15 01 01 02 00 f8 00 00 00");
+    confirmation.insert(confirmation.end(), b2.begin(), b2.end());
+    t.responses[{0x15, 0x02}] = confirmation;
+
+    const auto result = transport::pair_with_host(t, host, a1, a2);
+    ASSERT_EQ(t.sent.size(), 4u);
+    EXPECT_EQ(t.sent[0][3], 0x01);
+    EXPECT_EQ(t.sent[1][3], 0x04);
+    EXPECT_EQ(t.sent[2][3], 0x02);
+    EXPECT_EQ(t.sent[3][3], 0x03);
+    // 15/01 carries the host address twice, reversed.
+    EXPECT_EQ(std::vector<std::uint8_t>(t.sent[0].begin() + 10, t.sent[0].begin() + 16),
+              hex("b6 3d 2d 9d 8c b4"));
+    EXPECT_TRUE(result.complete());
+    EXPECT_TRUE(result.b1_matches);
+    EXPECT_TRUE(result.b2_matches);
+    EXPECT_EQ(result.ltk, proto::derive_ltk(a1));
+}
+
+TEST(Setup, PairingStopsAtTheFirstUnansweredStep) {
+    FakeTransport t;
+    t.silent = std::make_pair<std::uint8_t, std::uint8_t>(0x15, 0x04);
+    const auto result = transport::pair_with_host(t, proto::BdAddr{}, proto::Key128{}, proto::Key128{});
+    EXPECT_TRUE(result.addresses);
+    EXPECT_FALSE(result.keys);
+    EXPECT_FALSE(result.finalized);
+    EXPECT_EQ(t.sent.size(), 2u);  // nothing after the unanswered key exchange
+}
+
+TEST(Setup, ReadPairingInfoReadsTwoBlocks) {
+    FakeTransport t;
+    t.flash[0x1FA000] = flash_response("02 01 00 01 00 f8 00 00 40 00 00 00 00 a0 1f 00", "01 02");
+    t.flash[0x1FA040] = flash_response("02 01 00 01 00 f8 00 00 40 00 00 00 40 a0 1f 00", "03");
+    const auto zone = transport::read_pairing_info(t);
+    ASSERT_TRUE(zone.has_value());
+    ASSERT_EQ(zone->size(), 0x80u);
+    EXPECT_EQ((*zone)[0], 0x01);
+    EXPECT_EQ((*zone)[0x40], 0x03);
+    EXPECT_FALSE(transport::read_pairing_info(*std::make_unique<FakeTransport>()).has_value());
 }
 
 TEST(Setup, ReadDeviceInfoParsesRealResponses) {

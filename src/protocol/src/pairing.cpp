@@ -38,6 +38,24 @@ CommandBuffer make_pair_exchange_addresses(const BdAddr& host1, const BdAddr& ho
     return make_command(cmd::kPairing, sub::kPairExchangeAddresses, Transport::Bluetooth, payload);
 }
 
+namespace {
+
+CommandBuffer make_pair_key_command(std::uint8_t subcommand, const Key128& key) noexcept {
+    std::array<std::uint8_t, 1 + 16> payload{};
+    std::copy(key.begin(), key.end(), payload.begin() + 1);
+    return make_command(cmd::kPairing, subcommand, Transport::Bluetooth, payload);
+}
+
+}  // namespace
+
+CommandBuffer make_pair_exchange_keys(const Key128& a1) noexcept {
+    return make_pair_key_command(sub::kPairExchangeKeys, a1);
+}
+
+CommandBuffer make_pair_confirm_ltk(const Key128& a2) noexcept {
+    return make_pair_key_command(sub::kPairConfirmLtk, a2);
+}
+
 CommandBuffer make_pair_finalize() noexcept {
     const std::array<std::uint8_t, 1> payload = {0x00};
     return make_command(cmd::kPairing, sub::kPairFinalize, Transport::Bluetooth, payload);

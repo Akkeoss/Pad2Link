@@ -7,9 +7,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "pad2link/protocol/calibration.hpp"
 #include "pad2link/protocol/commands.hpp"
+#include "pad2link/protocol/pairing.hpp"
 #include "pad2link/transport/transport.hpp"
 
 namespace pad2link::transport {
@@ -49,6 +51,28 @@ InitResult initialize_usb(Transport& transport, std::uint8_t player_leds);
 // pairing excluded): 07/01, feature mask 0x2F set, rumble setup (0A/08), feature mask enabled,
 // player LEDs. Input reports flow once their characteristic notifications are enabled.
 InitResult initialize_ble(Transport& transport, std::uint8_t player_leds);
+
+// Pairing zone (0x1FA000, two 0x40-byte flash blocks). Read-only; nullopt if unanswered.
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> read_pairing_info(Transport& transport);
+
+struct PairingResult {
+    bool addresses = false;   // 15/01 answered
+    bool keys = false;        // 15/04 answered
+    bool b1_matches = false;  // its answer contains the documented fixed key half B1
+    bool confirmed = false;   // 15/02 answered
+    bool b2_matches = false;  // its answer contains B2 = AES(LTK, A2) as computed here
+    bool finalized = false;   // 15/03 answered
+    protocol::Key128 ltk{};
+
+    [[nodiscard]] bool complete() const noexcept { return addresses && keys && confirmed && finalized; }
+};
+
+// Nintendo pairing (command 0x15) with `host`, over Bluetooth: afterwards the controller
+// advertises reconnections to this host when a button is pressed. `a1` and `a2` are random
+// 16-byte values chosen by the caller. WRITES the host address and key to the controller's
+// pairing zone: only with the user's consent. Stops at the first unanswered step.
+PairingResult pair_with_host(Transport& transport, const protocol::BdAddr& host, const protocol::Key128& a1,
+                             const protocol::Key128& a2);
 
 // Selects the input report streamed by the controller: 0x09 (Pro) or 0x05 (unified, with IMU).
 bool select_input_report(Transport& transport, std::uint8_t report_id);

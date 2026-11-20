@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -424,7 +425,8 @@ int cmd_dump_ble(int argc, char** argv) {
     }
     std::printf("Adapter      %s%s\n", format_address(adapter->address).c_str(),
                 adapter->low_energy ? "" : "  (no Bluetooth LE support!)");
-    std::printf("Scanning     up to %.0f s: unplug the USB cable, then press the SYNC button on the top\n",
+    std::printf("Scanning     up to %.0f s: unplug the USB cable, then press any button if the controller is\n"
+                "             paired with this PC (pair --ble), or the SYNC button on the top otherwise\n",
                 options->scan_seconds);
     const auto found = ble_win::scan_for_controller(
         std::chrono::milliseconds(static_cast<long long>(options->scan_seconds * 1000)), adapter->address, error);
@@ -469,6 +471,96 @@ int cmd_dump_ble(int argc, char** argv) {
         rumble_pulse(*ble);
     }
     stream_reports(*ble, monitor, info, options->seconds);
+    return 0;
+}
+
+namespace {
+
+void print_hexdump(const std::vector<std::uint8_t>& bytes, const std::vector<std::uint8_t>* before) {
+    for (std::size_t line = 0; line < bytes.size(); line += 16) {
+        std::printf("  %04zX ", line);
+        for (std::size_t i = line; i < std::min(line + 16, bytes.size()); ++i) {
+            const bool changed = before != nullptr && i < before->size() && (*before)[i] != bytes[i];
+            std::printf("%s%02x", changed ? "*" : " ", bytes[i]);
+        }
+        std::printf("\n");
+    }
+}
+
+proto::Key128 random_key() {
+    std::random_device device;
+    proto::Key128 key{};
+    for (auto& byte : key) {
+        byte = static_cast<std::uint8_t>(device() & 0xFF);
+    }
+    return key;
+}
+
+}  // namespace
+
+int cmd_pair_ble(int argc, char** argv) {
+    double scan_seconds = 180;
+    bool dry_run = false;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--scan" && i + 1 < argc) {
+            scan_seconds = std::atof(argv[++i]);
+        } else if (arg == "--dry-run") {
+            dry_run = true;
+        } else if (arg != "--ble") {
+            std::fprintf(stderr, "Usage: pad2link-cli pair --ble [--scan N] [--dry-run]\n");
+            return 2;
+        }
+    }
+    std::string error;
+    const auto adapter = ble_win::default_adapter(error);
+    if (!adapter) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Adapter      %s (this PC, the host to pair)\n", format_address(adapter->address).c_str());
+    std::printf("Scanning     up to %.0f s: press the SYNC button on the top of the controller\n", scan_seconds);
+    const auto found = ble_win::scan_for_controller(
+        std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)), adapter->address, error);
+    if (!found) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Controller   %s, RSSI %d dBm\n", format_address(found->address).c_str(), found->rssi_dbm);
+    auto ble = ble_win::connect_ble_transport(found->address, ble_win::InputChannel::Unified05, error);
+    if (!ble) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+
+    const auto before = transport::read_pairing_info(*ble);
+    if (!before) {
+        std::fprintf(stderr, "error: cannot read the pairing zone (%s): stopping before any write\n",
+                     ble->last_error().c_str());
+        return 1;
+    }
+    std::printf("Pairing zone 0x%06X before:\n", proto::flash::kPairingInfo);
+    print_hexdump(*before, nullptr);
+    if (dry_run) {
+        std::printf("Dry run      nothing written\n");
+        return 0;
+    }
+
+    const auto result = transport::pair_with_host(*ble, proto::from_u64(adapter->address), random_key(), random_key());
+    std::printf("Pairing      addresses %s, keys %s (B1 %s), confirmation %s (B2 %s), finalize %s\n",
+                result.addresses ? "ok" : "NO ANSWER", result.keys ? "ok" : "NO ANSWER",
+                result.b1_matches ? "as documented" : "not found", result.confirmed ? "ok" : "NO ANSWER",
+                result.b2_matches ? "verified" : "not verified", result.finalized ? "ok" : "NO ANSWER");
+    if (const auto after = transport::read_pairing_info(*ble)) {
+        std::printf("Pairing zone after (* = changed byte):\n");
+        print_hexdump(*after, &*before);
+    }
+    if (!result.complete()) {
+        std::fprintf(stderr, "error: pairing incomplete: %s\n", ble->last_error().c_str());
+        return 1;
+    }
+    std::printf("Paired       the controller now reconnects to this PC when a button is pressed.\n"
+                "             Test: wait until it turns off, press a button, run pad2link-cli dump --ble\n");
     return 0;
 }
 

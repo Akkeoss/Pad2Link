@@ -35,6 +35,11 @@ inline constexpr Key128 kControllerKeyB1 = {0x5C, 0xF6, 0xEE, 0x79, 0x2C, 0xDF, 
 // 15/03: `15 91 01 03 00 01 00 00 | 00`.
 [[nodiscard]] CommandBuffer make_pair_finalize() noexcept;
 
-// TODO(ble-spike): 15/04 and 15/02 payload framing to confirm against captures before use.
+// 15/04: `15 91 01 04 00 11 00 00 | 00 | A1` (host key half; the controller answers with B1).
+// 15/02: `15 91 01 02 00 11 00 00 | 00 | A2` (challenge; the controller answers with B2).
+// Payload framing (a leading 00, then 16 bytes) as sent by switch2-native-bridge, which pairs a
+// real controller with Windows; byte order of A1/A2 as in ndeadly's console capture.
+[[nodiscard]] CommandBuffer make_pair_exchange_keys(const Key128& a1) noexcept;
+[[nodiscard]] CommandBuffer make_pair_confirm_ltk(const Key128& a2) noexcept;
 
 }  // namespace pad2link::protocol

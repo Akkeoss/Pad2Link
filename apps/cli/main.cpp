@@ -38,6 +38,7 @@ int usage() {
         "  pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble] [--no-init] [--hold]\n"
         "                          [--show-serial]\n"
         "  pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8] [--rumble]\n"
+        "  pad2link-cli pair --ble [--scan N] [--dry-run]\n"
         "  pad2link-cli watch --usb [--seconds N]\n"
 #endif
         "\n"
@@ -203,6 +204,9 @@ int main(int argc, char** argv) {
     }
     if (command == "dump" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_dump_ble(argc, argv);
+    }
+    if (command == "pair" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_pair_ble(argc, argv);
     }
     if (command == "watch" && argc >= 3 && std::string_view(argv[2]) == "--usb") {
         return pad2link::cli::cmd_watch_usb(argc, argv);

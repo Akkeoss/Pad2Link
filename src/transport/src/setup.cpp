@@ -4,7 +4,12 @@
 #include <optional>
 #include <vector>
 
+#include <algorithm>
+#include <array>
+
 #include "pad2link/protocol/command.hpp"
+#include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/pairing.hpp"
 
 namespace pad2link::transport {
 
@@ -46,6 +51,19 @@ bool read_flash_block(Transport& transport, std::uint32_t address, std::vector<s
     }
     out.assign(block->begin(), block->end());
     return true;
+}
+
+// True if `bytes` contains `key`, in either byte order.
+bool contains_key(const std::vector<std::uint8_t>& bytes, const proto::Key128& key) {
+    proto::Key128 reversed = key;
+    std::reverse(reversed.begin(), reversed.end());
+    const std::array<const proto::Key128*, 2> needles = {&key, &reversed};
+    for (const auto* needle : needles) {
+        if (std::search(bytes.begin(), bytes.end(), needle->begin(), needle->end()) != bytes.end()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -126,6 +144,42 @@ InitResult initialize_ble(Transport& transport, std::uint8_t player_leds) {
     }
     send(proto::make_enable_features(bt, proto::feature::kBluetoothDefault));
     send(proto::make_player_leds(bt, player_leds));
+    return result;
+}
+
+std::optional<std::vector<std::uint8_t>> read_pairing_info(Transport& transport) {
+    std::vector<std::uint8_t> zone;
+    std::vector<std::uint8_t> block;
+    for (const std::uint32_t offset : {0x00u, 0x40u}) {
+        if (!read_flash_block(transport, proto::flash::kPairingInfo + offset, block)) {
+            return std::nullopt;
+        }
+        zone.insert(zone.end(), block.begin(), block.end());
+    }
+    return zone;
+}
+
+PairingResult pair_with_host(Transport& transport, const proto::BdAddr& host, const proto::Key128& a1,
+                             const proto::Key128& a2) {
+    PairingResult result;
+    result.ltk = proto::derive_ltk(a1);
+    if (!exchange(transport, proto::make_pair_exchange_addresses(host, host))) {
+        return result;
+    }
+    result.addresses = true;
+    const auto keys = exchange(transport, proto::make_pair_exchange_keys(a1));
+    if (!keys) {
+        return result;
+    }
+    result.keys = true;
+    result.b1_matches = contains_key(*keys, proto::kControllerKeyB1);
+    const auto confirmation = exchange(transport, proto::make_pair_confirm_ltk(a2));
+    if (!confirmation) {
+        return result;
+    }
+    result.confirmed = true;
+    result.b2_matches = contains_key(*confirmation, proto::compute_confirmation(result.ltk, a2));
+    result.finalized = exchange(transport, proto::make_pair_finalize()).has_value();
     return result;
 }
 

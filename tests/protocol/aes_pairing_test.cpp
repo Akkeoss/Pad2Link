@@ -56,3 +56,15 @@ TEST(Pairing, ExchangeAddressesCommand) {
 TEST(Pairing, FinalizeCommand) {
     EXPECT_EQ(to_bytes(make_pair_finalize()), (Bytes{0x15, 0x91, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00}));
 }
+
+TEST(Pairing, ExchangeKeysCommand) {
+    const Key128 a1 = {0x35, 0x03, 0xe9, 0x29, 0x82, 0x87, 0x71, 0x24, 0xbe, 0xa8, 0x0c, 0x66, 0x46, 0x15, 0x83, 0x4b};
+    EXPECT_EQ(to_bytes(make_pair_exchange_keys(a1)),
+              to_bytes("15 91 01 04 00 11 00 00 00 35 03 e9 29 82 87 71 24 be a8 0c 66 46 15 83 4b"));
+}
+
+TEST(Pairing, ConfirmLtkCommand) {
+    const Key128 a2 = {0x6f, 0xc6, 0xdf, 0x8a, 0xd8, 0xfe, 0xdf, 0x15, 0xbb, 0x8c, 0x15, 0xe9, 0x1f, 0x32, 0x05, 0x44};
+    EXPECT_EQ(to_bytes(make_pair_confirm_ltk(a2)),
+              to_bytes("15 91 01 02 00 11 00 00 00 6f c6 df 8a d8 fe df 15 bb 8c 15 e9 1f 32 05 44"));
+}
