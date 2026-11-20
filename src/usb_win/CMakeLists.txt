@@ -1,6 +1,7 @@
 # USB back end for Windows: WinUSB on interface 1 (commands), HID on interface 0 (input reports,
 # rumble). Implements pad2link::transport::Transport.
 add_library(pad2link_usb_win STATIC
+    src/device_watcher.cpp
     src/enumerate.cpp
     src/usb_transport.cpp
 )

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
 #include "pad2link/transport/setup.hpp"
+#include "pad2link/usb_win/device_watcher.hpp"
 #include "pad2link/usb_win/usb_transport.hpp"
 
 namespace pad2link::cli {
@@ -35,6 +37,22 @@ using Clock = transport::Clock;
 std::atomic<bool> g_interrupted{false};
 
 extern "C" void on_interrupt(int) { g_interrupted = true; }
+
+// Stop requests: Ctrl+C in a Windows console, and Enter everywhere. When launched from WSL,
+// Ctrl+C terminates a Windows program without running its handler (ping.exe behaves the same),
+// so cleanup and statistics would be lost: Enter always works. EOF on stdin is ignored, so a
+// redirected or closed stdin does not stop anything.
+void install_stop_requests() {
+    std::signal(SIGINT, on_interrupt);
+    std::thread([] {
+        for (int c = std::getchar(); c != EOF; c = std::getchar()) {
+            if (c == '\n' || c == 'q') {
+                g_interrupted = true;
+                return;
+            }
+        }
+    }).detach();
+}
 
 struct Options {
     double seconds = 5.0;   // 0 = until Ctrl+C
@@ -287,11 +305,11 @@ int cmd_dump_usb(int argc, char** argv) {
         rumble_pulse(*usb);
     }
 
-    std::signal(SIGINT, on_interrupt);
+    install_stop_requests();
     if (options->seconds > 0) {
-        std::printf("Streaming    %.0f s (Ctrl+C to stop)\n", options->seconds);
+        std::printf("Streaming    %.0f s (Enter to stop)\n", options->seconds);
     } else {
-        std::printf("Streaming    until Ctrl+C\n");
+        std::printf("Streaming    until Enter\n");
     }
     const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
                                         std::chrono::duration<double>(options->seconds));
@@ -322,6 +340,65 @@ int cmd_dump_usb(int argc, char** argv) {
         std::printf("Report       0x09 %s\n", restored ? "restored" : "NOT restored");
     }
     usb->release_commands();
+    return 0;
+}
+
+int cmd_watch_usb(int argc, char** argv) {
+    double seconds = 0;  // 0 = until Ctrl+C
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--seconds" && i + 1 < argc) {
+            seconds = std::atof(argv[++i]);
+        } else if (arg != "--usb") {
+            std::fprintf(stderr, "Usage: pad2link-cli watch --usb [--seconds N]\n");
+            return 2;
+        }
+    }
+    const auto start = Clock::now();
+    const auto elapsed = [&] { return std::chrono::duration<double>(Clock::now() - start).count(); };
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool pending = false;
+
+    const auto print_controllers = [&] {
+        const auto controllers = usb_win::enumerate_controllers();
+        std::lock_guard lock(mutex);
+        std::printf("%8.3f s  %zu controller(s)", elapsed(), controllers.size());
+        for (const auto& c : controllers) {
+            std::printf("  [%s, commands %s]", narrow(c.device_instance).c_str(),
+                        c.winusb_path.empty() ? "not exposed" : "exposed");
+        }
+        std::printf("\n");
+        std::fflush(stdout);
+    };
+
+    std::string error;
+    auto watcher = usb_win::watch_controllers(
+        [&](usb_win::DeviceEvent event, const std::wstring&) {
+            std::lock_guard lock(mutex);
+            std::printf("%8.3f s  %s\n", elapsed(), event == usb_win::DeviceEvent::Arrived ? "plugged" : "unplugged");
+            std::fflush(stdout);
+            pending = true;
+            changed.notify_one();
+        },
+        error);
+    if (!watcher) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    install_stop_requests();
+    std::printf("Watching USB plug events (Enter to stop)\n");
+    print_controllers();
+    while (!g_interrupted && (seconds == 0 || elapsed() < seconds)) {
+        std::unique_lock lock(mutex);
+        if (changed.wait_for(lock, 100ms, [&] { return pending; })) {
+            pending = false;
+            lock.unlock();
+            // The WinUSB interface can lag the HID one: let Windows finish installing both.
+            std::this_thread::sleep_for(500ms);
+            print_controllers();
+        }
+    }
     return 0;
 }
 

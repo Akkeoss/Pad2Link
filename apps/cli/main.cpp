@@ -37,6 +37,7 @@ int usage() {
 #ifdef _WIN32
         "  pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble] [--no-init] [--hold]\n"
         "                          [--show-serial]\n"
+        "  pad2link-cli watch --usb [--seconds N]\n"
 #endif
         "\n"
         "Hex bytes may be separated by spaces, ':' or nothing (\"0c 91 01\" or \"0c9101\").\n");
@@ -198,6 +199,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     if (command == "dump" && argc >= 3 && std::string_view(argv[2]) == "--usb") {
         return pad2link::cli::cmd_dump_usb(argc, argv);
+    }
+    if (command == "watch" && argc >= 3 && std::string_view(argv[2]) == "--usb") {
+        return pad2link::cli::cmd_watch_usb(argc, argv);
     }
 #endif
     return usage();
