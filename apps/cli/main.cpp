@@ -1,0 +1,186 @@
+// pad2link-cli: developer tool. Portable subcommands (decode, rumble, check-command) work
+// on any OS; transport subcommands (dump --usb / --ble) will be added on Windows.
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "pad2link/protocol/calibration.hpp"
+#include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/report.hpp"
+#include "pad2link/protocol/rumble.hpp"
+#include "pad2link/protocol/safety.hpp"
+#include "pad2link/version.hpp"
+
+namespace proto = pad2link::protocol;
+
+namespace {
+
+int usage() {
+    std::printf(
+        "Usage:\n"
+        "  pad2link-cli version\n"
+        "  pad2link-cli decode <usb|ble09|ble05|ble-headset> <hex bytes...>\n"
+        "  pad2link-cli rumble <high_freq> <high_amp> <low_freq> <low_amp>\n"
+        "  pad2link-cli check-command <hex bytes...>\n"
+        "\n"
+        "Hex bytes may be separated by spaces, ':' or nothing (\"0c 91 01\" or \"0c9101\").\n");
+    return 2;
+}
+
+int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::optional<std::vector<std::uint8_t>> parse_hex(int argc, char** argv, int first) {
+    std::string digits;
+    for (int i = first; i < argc; ++i) {
+        for (const char* p = argv[i]; *p != '\0'; ++p) {
+            if (std::isspace(static_cast<unsigned char>(*p)) != 0 || *p == ':' || *p == ',') {
+                continue;
+            }
+            if (hex_digit(*p) < 0) {
+                return std::nullopt;
+            }
+            digits.push_back(*p);
+        }
+    }
+    if (digits.empty() || digits.size() % 2 != 0) {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> out;
+    out.reserve(digits.size() / 2);
+    for (std::size_t i = 0; i < digits.size(); i += 2) {
+        out.push_back(static_cast<std::uint8_t>(hex_digit(digits[i]) * 16 + hex_digit(digits[i + 1])));
+    }
+    return out;
+}
+
+void print_state(const proto::InputState& s) {
+    std::printf("report      0x%02X\n", s.report_id);
+    std::printf("counter     %u\n", s.counter);
+    std::printf("buttons     0x%06X :", s.buttons);
+    for (std::uint32_t bit = 1; bit <= proto::button::kC; bit <<= 1) {
+        if (s.pressed(bit)) {
+            std::printf(" %s", proto::button_name(bit));
+        }
+    }
+    std::printf("\n");
+    const proto::AxisCalibration none{};
+    std::printf("left stick  raw (%4u, %4u)  ~ (%+.2f, %+.2f)\n", s.left.x, s.left.y,
+                static_cast<double>(proto::apply_axis_calibration(none, s.left.x)),
+                static_cast<double>(proto::apply_axis_calibration(none, s.left.y)));
+    std::printf("right stick raw (%4u, %4u)  ~ (%+.2f, %+.2f)\n", s.right.x, s.right.y,
+                static_cast<double>(proto::apply_axis_calibration(none, s.right.x)),
+                static_cast<double>(proto::apply_axis_calibration(none, s.right.y)));
+    if (s.power) {
+        std::printf("battery     %u/9%s%s\n", s.power->battery_level, s.power->charging ? " charging" : "",
+                    s.power->external_power ? " external-power" : "");
+    }
+    if (s.battery_mv) {
+        std::printf("battery     %u mV\n", *s.battery_mv);
+    }
+    std::printf("headset     0x%02X%s\n", s.headset_state,
+                proto::headset_has_microphone(s.headset_state) ? " (with microphone)"
+                : proto::headset_connected(s.headset_state)    ? " (headphones)"
+                                                               : " (none)");
+    if (s.report_id == proto::report_id::kPro) {
+        std::printf("motion fmt  %u\n", s.motion_format);
+    }
+    if (s.imu) {
+        std::printf("imu         t=%u us accel=(%d, %d, %d) gyro=(%d, %d, %d)\n", s.imu->timestamp_us, s.imu->accel[0],
+                    s.imu->accel[1], s.imu->accel[2], s.imu->gyro[0], s.imu->gyro[1], s.imu->gyro[2]);
+    }
+}
+
+int cmd_decode(int argc, char** argv) {
+    if (argc < 4) {
+        return usage();
+    }
+    const std::string_view kind = argv[2];
+    const auto data = parse_hex(argc, argv, 3);
+    if (!data) {
+        std::fprintf(stderr, "error: invalid hex input\n");
+        return 1;
+    }
+    std::optional<proto::InputState> state;
+    if (kind == "usb") {
+        state = proto::parse_usb_report(*data);
+    } else if (kind == "ble09") {
+        state = proto::parse_pro_report(*data, proto::Framing::WithoutReportId);
+    } else if (kind == "ble05") {
+        state = proto::parse_unified_report(*data, proto::Framing::WithoutReportId);
+    } else if (kind == "ble-headset") {
+        const auto headset = proto::parse_pro_headset_report(*data);
+        if (headset) {
+            state = headset->state;
+            std::printf("audio chunk %u bytes\n", headset->audio_length);
+        }
+    } else {
+        return usage();
+    }
+    if (!state) {
+        std::fprintf(stderr, "error: could not parse a %s report from %zu bytes\n", argv[2], data->size());
+        return 1;
+    }
+    print_state(*state);
+    return 0;
+}
+
+int cmd_rumble(int argc, char** argv) {
+    if (argc != 6) {
+        return usage();
+    }
+    proto::HdRumble r;
+    r.high_freq = static_cast<std::uint16_t>(std::strtoul(argv[2], nullptr, 0));
+    r.high_amp = static_cast<std::uint16_t>(std::strtoul(argv[3], nullptr, 0));
+    r.low_freq = static_cast<std::uint16_t>(std::strtoul(argv[4], nullptr, 0));
+    r.low_amp = static_cast<std::uint16_t>(std::strtoul(argv[5], nullptr, 0));
+    for (const auto b : proto::encode_hd_rumble(r)) {
+        std::printf("%02x ", b);
+    }
+    std::printf("\n");
+    return 0;
+}
+
+int cmd_check_command(int argc, char** argv) {
+    const auto data = parse_hex(argc, argv, 2);
+    if (!data) {
+        std::fprintf(stderr, "error: invalid hex input\n");
+        return 1;
+    }
+    const auto decision = proto::check_host_command(*data);
+    std::printf("%s: %s\n", decision.allowed() ? "ALLOW" : "BLOCK", decision.reason);
+    return decision.allowed() ? 0 : 3;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        return usage();
+    }
+    const std::string_view command = argv[1];
+    if (command == "version" || command == "--version") {
+        std::printf("%s %s (%s)\n", pad2link::kProductName, pad2link::kVersion, proto::kControllerDisplayName);
+        return 0;
+    }
+    if (command == "decode") {
+        return cmd_decode(argc, argv);
+    }
+    if (command == "rumble") {
+        return cmd_rumble(argc, argv);
+    }
+    if (command == "check-command") {
+        return cmd_check_command(argc, argv);
+    }
+    return usage();
+}

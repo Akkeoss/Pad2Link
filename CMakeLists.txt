@@ -23,7 +23,12 @@ add_library(pad2link::version ALIAS pad2link_version)
 target_include_directories(pad2link_version INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 add_subdirectory(src/protocol)
+add_subdirectory(apps/cli)
 
+if(WIN32)
+    add_subdirectory(apps/daemon)
+    add_subdirectory(apps/ui)
+endif()
 
 if(PAD2LINK_BUILD_TESTS)
     enable_testing()
