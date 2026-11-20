@@ -1,5 +1,5 @@
-add_executable(pad2link-cli main.cpp)
-target_link_libraries(pad2link-cli PRIVATE pad2link::protocol pad2link::version)
+add_executable(pad2link-cli main.cpp stop.cpp virtual.cpp)
+target_link_libraries(pad2link-cli PRIVATE pad2link::protocol pad2link::version pad2link::usb_emu)
 if(WIN32)
     target_sources(pad2link-cli PRIVATE dump.cpp)
     target_link_libraries(pad2link-cli PRIVATE pad2link::usb_win pad2link::ble_win)

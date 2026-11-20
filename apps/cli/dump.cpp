@@ -2,8 +2,7 @@
 // prints the decoded input reports, their rate and jitter. watch --usb: plug events.
 // Windows only.
 #include "dump.hpp"
-
-#include <windows.h>
+#include "stop.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -40,34 +39,6 @@ namespace {
 namespace proto = pad2link::protocol;
 using namespace std::chrono_literals;
 using Clock = transport::Clock;
-
-std::atomic<bool> g_interrupted{false};
-
-extern "C" void on_interrupt(int) { g_interrupted = true; }
-
-// Stop requests: Ctrl+C in a Windows console, and Enter everywhere. When launched from WSL,
-// Ctrl+C terminates a Windows program without running its handler (ping.exe behaves the same),
-// so cleanup and statistics would be lost: Enter always works. EOF on stdin is ignored, so a
-// redirected or closed stdin does not stop anything.
-// The reader uses ReadFile, not the C runtime: a thread blocked in getchar() holds the stdin
-// lock, and the runtime's exit then waits for it forever. ExitProcess simply ends this thread.
-void install_stop_requests() {
-    std::signal(SIGINT, on_interrupt);
-    std::thread([] {
-        const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
-        if (input == nullptr || input == INVALID_HANDLE_VALUE) {
-            return;
-        }
-        char c = 0;
-        DWORD read = 0;
-        while (ReadFile(input, &c, 1, &read, nullptr) && read == 1) {
-            if (c == '\n' || c == '\r' || c == 'q') {
-                g_interrupted = true;
-                return;
-            }
-        }
-    }).detach();
-}
 
 struct Options {
     double seconds = 5.0;   // 0 = until Ctrl+C
@@ -348,7 +319,7 @@ void stream_reports(transport::Transport& transport, Monitor& monitor, const tra
     auto next_line = Clock::now();
     const auto started = Clock::now();
     auto next_window = started + 5s;
-    while (!g_interrupted && (seconds == 0 || Clock::now() < end) && transport.connected()) {
+    while (!stop_requested() && (seconds == 0 || Clock::now() < end) && transport.connected()) {
         if (Clock::now() >= next_window) {
             std::lock_guard lock(monitor.mutex);
             const auto t = std::chrono::duration<double>(Clock::now() - started).count();
@@ -716,7 +687,7 @@ int cmd_watch_usb(int argc, char** argv) {
     install_stop_requests();
     std::printf("Watching USB plug events (Enter to stop)\n");
     print_controllers();
-    while (!g_interrupted && (seconds == 0 || elapsed() < seconds)) {
+    while (!stop_requested() && (seconds == 0 || elapsed() < seconds)) {
         std::unique_lock lock(mutex);
         if (changed.wait_for(lock, 100ms, [&] { return pending; })) {
             pending = false;

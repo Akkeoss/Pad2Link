@@ -16,6 +16,7 @@
 #include "pad2link/protocol/rumble.hpp"
 #include "pad2link/protocol/safety.hpp"
 #include "pad2link/version.hpp"
+#include "virtual.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -34,6 +35,7 @@ int usage() {
         "  pad2link-cli decode <usb|ble09|ble05|ble-headset> <hex bytes...>\n"
         "  pad2link-cli rumble <high_freq> <high_amp> <low_freq> <low_amp>\n"
         "  pad2link-cli check-command <hex bytes...>\n"
+        "  pad2link-cli virtual --fake [--port N] [--seconds N]\n"
 #ifdef _WIN32
         "  pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble] [--no-init] [--hold]\n"
         "                          [--show-serial]\n"
@@ -198,6 +200,9 @@ int main(int argc, char** argv) {
     }
     if (command == "check-command") {
         return cmd_check_command(argc, argv);
+    }
+    if (command == "virtual") {
+        return pad2link::cli::cmd_virtual(argc, argv);
     }
 #ifdef _WIN32
     if (command == "dump" && argc >= 3 && std::string_view(argv[2]) == "--usb") {

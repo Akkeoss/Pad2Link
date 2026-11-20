@@ -1,5 +1,9 @@
 #include "pad2link/usb_emu/fake_source.hpp"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <array>
 #include <chrono>
 #include <vector>
@@ -24,6 +28,44 @@ constexpr std::size_t kReport09ButtonByte = 3;
 constexpr std::uint8_t kReport09ButtonA = 0x02;
 constexpr std::size_t kReport05ButtonByte = 5;
 constexpr std::uint8_t kReport05ButtonA = 0x08;
+
+// Sleeps until `deadline` with sub-millisecond precision. On Windows, std::this_thread::sleep_until
+// rounds up to the 15.6 ms system tick, which turned a 4 ms period into bursts of 4 reports;
+// a high-resolution waitable timer (Windows 10 1803+) does not change the system-wide tick.
+class PreciseSleeper {
+public:
+#ifdef _WIN32
+    PreciseSleeper()
+        : timer_(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {}
+    ~PreciseSleeper() {
+        if (timer_ != nullptr) {
+            CloseHandle(timer_);
+        }
+    }
+    PreciseSleeper(const PreciseSleeper&) = delete;
+    PreciseSleeper& operator=(const PreciseSleeper&) = delete;
+
+    void sleep_until(std::chrono::steady_clock::time_point deadline) {
+        const auto remaining = deadline - std::chrono::steady_clock::now();
+        if (remaining <= std::chrono::steady_clock::duration::zero()) {
+            return;
+        }
+        if (timer_ == nullptr) {
+            std::this_thread::sleep_until(deadline);
+            return;
+        }
+        LARGE_INTEGER due{};
+        due.QuadPart = -std::chrono::duration_cast<std::chrono::duration<long long, std::ratio<1, 10000000>>>(remaining).count();
+        SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE);
+        WaitForSingleObject(timer_, INFINITE);
+    }
+
+private:
+    HANDLE timer_;
+#else
+    void sleep_until(std::chrono::steady_clock::time_point deadline) { std::this_thread::sleep_until(deadline); }
+#endif
+};
 
 }  // namespace
 
@@ -87,6 +129,7 @@ void FakeSource::run() {
     std::uint8_t counter09 = report09[1];
     std::uint32_t timestamp05 = proto::read_u32le(report05, 1);
     std::uint32_t elapsed_ms = 0;
+    PreciseSleeper sleeper;
     auto next = std::chrono::steady_clock::now();
     while (running_) {
         const bool pressed = elapsed_ms % kPressPeriodMs < kPressLengthMs;
@@ -104,7 +147,7 @@ void FakeSource::run() {
         }
         elapsed_ms += static_cast<std::uint32_t>(kReportPeriod.count());
         next += kReportPeriod;
-        std::this_thread::sleep_until(next);
+        sleeper.sleep_until(next);
     }
 }
 
