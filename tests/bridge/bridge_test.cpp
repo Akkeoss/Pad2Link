@@ -199,3 +199,58 @@ TEST(Bridge, RumbleReportsReachTheController) {
     EXPECT_EQ(f.controller.rumble_reports.back()[0], 0x02);
     EXPECT_EQ(f.controller.rumble_reports.back()[1], 0x51);
 }
+
+namespace {
+
+Bytes pro_report(int left_y, int right_y) {
+    Bytes r(64, 0);
+    r[0] = 0x09;
+    r[6] = 0x34;  // left X low byte, must survive
+    r[7] = static_cast<std::uint8_t>(0x02 | ((left_y & 0x0F) << 4));
+    r[8] = static_cast<std::uint8_t>(left_y >> 4);
+    r[9] = 0x56;
+    r[10] = static_cast<std::uint8_t>(0x07 | ((right_y & 0x0F) << 4));
+    r[11] = static_cast<std::uint8_t>(right_y >> 4);
+    return r;
+}
+
+int left_y(const Bytes& r) { return (r[7] >> 4) | (r[8] << 4); }
+int right_y(const Bytes& r) { return (r[10] >> 4) | (r[11] << 4); }
+
+}  // namespace
+
+TEST(Bridge, VerticalAxesAreCorrectedForDirectInput) {
+    Fixture f;
+    f.controller.handler(pad2link::transport::InputReport{pro_report(1000, 3500), pad2link::transport::Clock::now()});
+    const auto usb = f.device.take_in(1, 64);
+    ASSERT_TRUE(usb.has_value());
+    EXPECT_EQ(left_y(*usb), 4095 - 1000);
+    EXPECT_EQ(right_y(*usb), 4095 - 3500);
+    EXPECT_EQ((*usb)[6], 0x34);         // X untouched
+    EXPECT_EQ((*usb)[7] & 0x0F, 0x02);
+    EXPECT_EQ((*usb)[10] & 0x0F, 0x07);
+    EXPECT_TRUE(f.bridge.stats().vertical_axes_corrected);
+}
+
+TEST(Bridge, SdlClientsSelectingReport09GetRawValues) {
+    Fixture f;
+    const Bytes select09 = {0x03, 0x91, 0x00, 0x0A, 0x00, 0x04, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00};
+    f.device.out_transfer(2, select09);
+    ASSERT_TRUE(wait_response(f.device).has_value());
+    f.controller.handler(pad2link::transport::InputReport{pro_report(1000, 3500), pad2link::transport::Clock::now()});
+    const auto usb = f.device.take_in(1, 64);
+    ASSERT_TRUE(usb.has_value());
+    EXPECT_EQ(left_y(*usb), 1000);
+    EXPECT_EQ(right_y(*usb), 3500);
+    EXPECT_FALSE(f.bridge.stats().vertical_axes_corrected);
+}
+
+TEST(Bridge, UnifiedReportsAreNeverModified) {
+    Fixture f;
+    Bytes report = pro_report(1000, 3500);
+    report[0] = 0x05;
+    f.controller.handler(pad2link::transport::InputReport{report, pad2link::transport::Clock::now()});
+    const auto usb = f.device.take_in(1, 64);
+    ASSERT_TRUE(usb.has_value());
+    EXPECT_EQ(*usb, report);
+}

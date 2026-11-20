@@ -40,6 +40,7 @@ struct Options {
     bool align_others = false;
     bool pro_report = true;  // start on report 0x09 (DirectInput); Steam switches to 0x05
     bool trace = false;
+    bool raw_y = false;  // keep report 0x09's Nintendo vertical axes for DirectInput too
 };
 
 bool parse(int argc, char** argv, Options& o) {
@@ -61,6 +62,8 @@ bool parse(int argc, char** argv, Options& o) {
             o.align_others = true;
         } else if (arg == "--trace") {
             o.trace = true;
+        } else if (arg == "--raw-y") {
+            o.raw_y = true;
         } else if (arg == "--report" && i + 1 < argc) {
             o.pro_report = std::string_view(argv[++i]) != "05";
         } else {
@@ -100,7 +103,7 @@ int cmd_bridge_ble(int argc, char** argv) {
     Options options;
     if (!parse(argc, argv, options)) {
         std::fprintf(stderr, "Usage: pad2link-cli bridge --ble [--scan N] [--seconds N] [--port N] [--player 1-8]\n"
-                             "                             [--report 05|09] [--align-others] [--trace] [--no-attach]\n");
+                             "                             [--report 05|09] [--align-others] [--raw-y] [--trace] [--no-attach]\n");
         return 2;
     }
     std::mutex print_mutex;
@@ -147,6 +150,7 @@ int cmd_bridge_ble(int argc, char** argv) {
     bridge::Bridge bridge(*ble, device);
     bridge.on_log(say);
     bridge.set_trace(options.trace);
+    bridge.set_directinput_vertical_axes(!options.raw_y);
     if (!bridge.start(error)) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -190,9 +194,9 @@ int cmd_bridge_ble(int argc, char** argv) {
                               std::chrono::duration<double>(now - last_status).count();
             char text[256];
             std::snprintf(text, sizeof(text),
-                          "%.1f Hz report 0x%02X | commands fwd %zu, cache %zu, local %zu, blocked %zu, fallback %zu | rumble %zu | "
+                          "%.1f Hz report 0x%02X%s | commands fwd %zu, cache %zu, local %zu, blocked %zu, fallback %zu | rumble %zu | "
                           "USB IN %zu%s",
-                          hz, b.report_id, b.commands_forwarded, b.commands_cached, b.commands_local, b.commands_blocked,
+                          hz, b.report_id, b.vertical_axes_corrected ? " (Y for DirectInput)" : "", b.commands_forwarded, b.commands_cached, b.commands_local, b.commands_blocked,
                           b.commands_unanswered, b.rumble, s.in_completed, server.client_attached() ? "" : " (not attached)");
             say(text);
             last_reports = b.reports;

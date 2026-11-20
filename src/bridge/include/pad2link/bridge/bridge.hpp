@@ -13,6 +13,13 @@
 //            controller's answer if it comes within kForwardDeadlineMs, else the captured answer.
 //   rumble   host output report 0x02 -> controller, newest report wins.
 //
+// DirectInput reads report 0x09 through the real HID descriptor (Y and Rz as 0..4095) and
+// expects "up" to be the small values, but the controller sends "up" as the large ones, so both
+// vertical axes looked upside down in joy.cpl (a reversed logical range in the descriptor is not
+// understood by Windows). The bridge therefore inverts both vertical axes in report 0x09, unless
+// the host itself selected report 0x09 with 03/0A: that is an SDL client, which reads the raw
+// Nintendo values and inverts them itself. Report 0x05 (Steam) is never modified.
+//
 // Commands and rumble run on their own threads so that a Bluetooth round trip (tens of ms)
 // never holds up the USB/IP connection. Portable: no OS headers.
 #pragma once
@@ -48,6 +55,8 @@ public:
     void on_log(LogHandler handler);
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);
+    // Vertical axes of report 0x09 in DirectInput's convention (on by default).
+    void set_directinput_vertical_axes(bool enabled);
 
     struct Stats {
         std::size_t reports = 0;
@@ -58,6 +67,7 @@ public:
         std::size_t commands_unanswered = 0;  // answered from the capture or acknowledged
         std::size_t rumble = 0;
         std::uint8_t report_id = 0;
+        bool vertical_axes_corrected = false;  // report 0x09 currently rewritten for DirectInput
     };
     [[nodiscard]] Stats stats() const;
 

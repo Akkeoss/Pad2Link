@@ -38,6 +38,17 @@ bool is_firmware_info(proto::ByteSpan c) {
     return c[0] == proto::cmd::kFirmwareInfo && c[3] == proto::sub::kFirmwareVersion;
 }
 
+// Report 0x09, USB framing: left stick at 6..8, right stick at 9..11, each a 12-bit X then a
+// 12-bit Y (SDL_hidapi_switch2.c, HandleSwitchProState). Y becomes 4095 - Y.
+void invert_vertical_axes(std::array<std::uint8_t, 64>& report) {
+    for (const std::size_t base : {std::size_t{6}, std::size_t{9}}) {
+        const int y = (report[base + 1] >> 4) | (report[base + 2] << 4);
+        const int inverted = 4095 - y;
+        report[base + 1] = static_cast<std::uint8_t>((report[base + 1] & 0x0F) | ((inverted & 0x0F) << 4));
+        report[base + 2] = static_cast<std::uint8_t>(inverted >> 4);
+    }
+}
+
 std::string command_name(proto::ByteSpan command) {
     char text[16];
     std::snprintf(text, sizeof(text), "%02X/%02X", command[0], command[3]);
@@ -63,6 +74,8 @@ struct Bridge::Impl {
     std::map<std::uint32_t, Bytes> flash_cache;  // address -> answer in USB framing
     std::optional<Bytes> firmware_info;          // 10/01 answer in USB framing
     std::atomic<bool> trace{false};
+    std::atomic<bool> directinput_axes{true};
+    std::atomic<bool> sdl_reads_pro_report{false};  // a host selected 0x09 itself
 
     std::atomic<std::size_t> reports{0};
     std::atomic<std::uint8_t> report_id{proto::report_id::kPro};
@@ -89,6 +102,9 @@ struct Bridge::Impl {
     void on_input(const transport::InputReport& report) {
         std::array<std::uint8_t, kUsbReportSize> usb{};  // HID reports are exactly 64 bytes
         std::copy_n(report.bytes.begin(), std::min(report.bytes.size(), usb.size()), usb.begin());
+        if (usb[0] == proto::report_id::kPro && directinput_axes && !sdl_reads_pro_report) {
+            invert_vertical_axes(usb);
+        }
         device.push_input_report(usb);
         ++reports;
     }
@@ -107,6 +123,11 @@ struct Bridge::Impl {
         if (command[0] == proto::cmd::kInit && command[3] == proto::sub::kInitSelectReport) {
             // USB-only: over Bluetooth each report has its own characteristic.
             const std::uint8_t id = command.size() > 8 ? command[8] : proto::report_id::kPro;
+            const bool was_sdl = sdl_reads_pro_report.exchange(id == proto::report_id::kPro);
+            if (was_sdl != (id == proto::report_id::kPro) && directinput_axes) {
+                log(id == proto::report_id::kPro ? "report 0x09 now raw for the SDL client that selected it"
+                                                 : "report 0x09 vertical axes corrected for DirectInput again");
+            }
             if (controller.switch_input_report(id)) {
                 report_id = id;
                 char text[48];
@@ -285,6 +306,8 @@ void Bridge::stop() {
 
 void Bridge::set_trace(bool enabled) { impl_->trace = enabled; }
 
+void Bridge::set_directinput_vertical_axes(bool enabled) { impl_->directinput_axes = enabled; }
+
 void Bridge::on_log(LogHandler handler) {
     std::lock_guard lock(impl_->stats_mutex);
     impl_->log_handler = std::move(handler);
@@ -295,6 +318,8 @@ Bridge::Stats Bridge::stats() const {
     Stats s = impl_->counters;
     s.reports = impl_->reports.load();
     s.report_id = impl_->report_id.load();
+    s.vertical_axes_corrected = impl_->directinput_axes.load() && !impl_->sdl_reads_pro_report.load() &&
+                                s.report_id == protocol::report_id::kPro;
     return s;
 }
 
