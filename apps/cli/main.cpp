@@ -1,5 +1,5 @@
 // pad2link-cli: developer tool. Portable subcommands (decode, rumble, check-command) work
-// on any OS; transport subcommands (dump --usb / --ble) will be added on Windows.
+// on any OS; transport subcommands (dump --usb, later --ble) exist on Windows only.
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -17,6 +17,12 @@
 #include "pad2link/protocol/safety.hpp"
 #include "pad2link/version.hpp"
 
+#ifdef _WIN32
+#include <windows.h>
+
+#include "dump_usb.hpp"
+#endif
+
 namespace proto = pad2link::protocol;
 
 namespace {
@@ -28,6 +34,10 @@ int usage() {
         "  pad2link-cli decode <usb|ble09|ble05|ble-headset> <hex bytes...>\n"
         "  pad2link-cli rumble <high_freq> <high_amp> <low_freq> <low_amp>\n"
         "  pad2link-cli check-command <hex bytes...>\n"
+#ifdef _WIN32
+        "  pad2link-cli dump --usb [--seconds N] [--player 1-8] [--imu] [--rumble] [--no-init] [--hold]\n"
+        "                          [--show-serial]\n"
+#endif
         "\n"
         "Hex bytes may be separated by spaces, ':' or nothing (\"0c 91 01\" or \"0c9101\").\n");
     return 2;
@@ -165,6 +175,9 @@ int cmd_check_command(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);  // messages are UTF-8 (system error texts are localised)
+#endif
     if (argc < 2) {
         return usage();
     }
@@ -182,5 +195,10 @@ int main(int argc, char** argv) {
     if (command == "check-command") {
         return cmd_check_command(argc, argv);
     }
+#ifdef _WIN32
+    if (command == "dump" && argc >= 3 && std::string_view(argv[2]) == "--usb") {
+        return pad2link::cli::cmd_dump_usb(argc, argv);
+    }
+#endif
     return usage();
 }

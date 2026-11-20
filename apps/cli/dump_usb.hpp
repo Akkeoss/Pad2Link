@@ -1,0 +1,8 @@
+// Transport subcommands of pad2link-cli (Windows only).
+#pragma once
+
+namespace pad2link::cli {
+
+int cmd_dump_usb(int argc, char** argv);
+
+}  // namespace pad2link::cli

@@ -36,6 +36,7 @@ add_subdirectory(src/transport)
 add_subdirectory(apps/cli)
 
 if(WIN32)
+    add_subdirectory(src/usb_win)
     add_subdirectory(apps/daemon)
     add_subdirectory(apps/ui)
 endif()
