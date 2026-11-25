@@ -144,7 +144,11 @@ class Capture:
             out = subprocess.run(["lsusb", "-v", "-d", f"{VID:04x}:{PID:04x}"], capture_output=True, text=True)
             text = out.stdout
             if self.serial_text and not self.keep_serial:
-                text = text.replace(self.serial_text, "<redacted>")
+                # Only on the iSerial line: the USB serial string can be as short as "00".
+                text = "".join(
+                    line.replace(self.serial_text, "<redacted>") if "iSerial" in line else line
+                    for line in text.splitlines(keepends=True)
+                )
             (self.out / "lsusb-v.txt").write_text(text)
 
     def parse_config(self, config: bytes) -> list[dict]:
