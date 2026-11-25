@@ -27,6 +27,7 @@
 #include "pad2link/protocol/ids.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
+#include "pad2link/protocol/safety.hpp"
 #include "pad2link/transport/setup.hpp"
 #include "winrt_util.hpp"
 
@@ -327,9 +328,14 @@ public:
 
     bool write_characteristic(std::string_view uuid, proto::ByteSpan data, bool with_response) override {
         const auto wanted = parse_uuid(uuid);
+        // ...b380 carries its command header right after the report ID (report-scan,
+        // 25/11/2026): allowed only with that header all zero, i.e. without any command.
+        const bool b380_without_command =
+            wanted == parse_uuid(proto::gatt::kUnknownAndCommand) && data.size() >= 9 &&
+            std::all_of(data.begin() + 1, data.begin() + 9, [](std::uint8_t b) { return b == 0; });
         for (const char* forbidden : {proto::gatt::kCommandWrite, proto::gatt::kRumbleAndCommand, proto::gatt::kLargeCommand,
                                       proto::gatt::kUnknownAndCommand}) {
-            if (wanted == parse_uuid(forbidden)) {
+            if (wanted == parse_uuid(forbidden) && !b380_without_command) {
                 set_error("refused: this characteristic carries controller commands");
                 return false;
             }
@@ -356,6 +362,46 @@ public:
             set_error(describe("characteristic write", e));
             return false;
         }
+    }
+
+    std::optional<std::vector<std::uint8_t>> command_through(std::string_view uuid, proto::ByteSpan prefix,
+                                                             proto::ByteSpan request, std::size_t padding,
+                                                             unsigned timeout_ms) override {
+        const auto wanted = parse_uuid(uuid);
+        if (wanted != parse_uuid(proto::gatt::kRumbleAndCommand) && wanted != parse_uuid(proto::gatt::kUnknownAndCommand)) {
+            set_error("only the combined command reports (...b379, ...b380) are allowed");
+            return std::nullopt;
+        }
+        if (!proto::check_host_command(request).allowed()) {
+            set_error("command refused by the safety check");
+            return std::nullopt;
+        }
+        const auto found = std::find_if(all_characteristics_.begin(), all_characteristics_.end(),
+                                        [&wanted](const Characteristic& c) { return c.Uuid() == wanted; });
+        if (found == all_characteristics_.end()) {
+            set_error("characteristic not found in the controller service");
+            return std::nullopt;
+        }
+        std::vector<std::uint8_t> report(prefix.begin(), prefix.end());
+        report.insert(report.end(), request.begin(), request.end());
+        report.resize(report.size() + padding, 0x00);
+        std::lock_guard command_lock(command_mutex_);
+        {
+            std::lock_guard lock(response_mutex_);
+            pending_.assign(request.begin(), request.end());
+            response_bytes_.reset();
+        }
+        if (!write(*found, report.data(), report.size(), "combined report write")) {
+            return std::nullopt;
+        }
+        std::unique_lock lock(response_mutex_);
+        if (!response_ready_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+                                      [this] { return response_bytes_.has_value(); })) {
+            pending_.clear();
+            return std::nullopt;
+        }
+        pending_.clear();
+        return std::move(response_bytes_);
     }
 
     bool rediscover_services() override {

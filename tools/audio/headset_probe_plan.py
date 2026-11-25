@@ -5,6 +5,10 @@ OUTPUT over Bluetooth, each one carrying a tone at its own frequency.
     python3 tools/audio/headset_probe_plan.py build/headset-plan.txt          # 20 ms packets
     python3 tools/audio/headset_probe_plan.py --5ms build/headset-plan-5ms.txt  # 5 ms frames
     python3 tools/audio/headset_probe_plan.py --sweep build/headset-plan-sweep.txt
+    python3 tools/audio/headset_probe_plan.py --codecs build/headset-plan-codecs.txt
+    python3 tools/audio/headset_probe_plan.py --7fdf build/headset-plan-7fdf.txt
+    python3 tools/audio/headset_probe_plan.py --b380 build/headset-plan-b380.txt
+    python3 tools/audio/headset_probe_plan.py --audio-cmds build/headset-plan-cmds.txt
 
 The headset's microphone hears its own earpiece: while the plan plays, `headset-probe` records
 the microphone, and tools/audio/headset_probe_analyze.py looks for each variant's frequency.
@@ -20,6 +24,21 @@ stereo, one write every 5 ms, on 2b06 only (7fdf disconnected the controller).
 --sweep: raw PCM on 2b06 (is it a haptic waveform rather than Opus?), then the console's audio
 commands with other values (`C <ms> <command> <subcommand> <payload>` lines: 17/02 fifth byte
 1-4, 18/03 value), each followed by a 5 ms Opus tone. Only 17 and 18 are accepted by the CLI.
+
+--codecs: Opus frame durations and sizes on 2b06, the length byte set to the frame size:
+5 ms stereo frames of 40 to 100 bytes, 10 ms frames, standalone 20 ms packets, constant state.
+
+--7fdf: careful look at 7fdf (it disconnected the controller once): single writes 1.5 s apart,
+from one zero byte to a short burst of audio frames. Run with `--watch 7fde`; after a
+disconnection, resume with `--from <next variant>`.
+
+--b380: b380 carries its command header at byte 1 (report-scan). Frames are 00 + an all-zero
+header (no command) + zeros up to an audio offset A, then [state 32] + 50 audio bytes; several
+offsets, each with 5 ms Opus frames and with halves of 20 ms packets.
+
+--audio-cmds: the undocumented subcommands of the audio families 17 and 18, one at a time (the
+CLI accepts only commands 17 and 18, after the safety check), each followed by 5 ms Opus frames
+on 2b06 and on b380 (audio right after the empty command header). Ends with the console values.
 """
 
 from __future__ import annotations
@@ -160,6 +179,124 @@ def pcm_payloads(kind: str, milliseconds: int) -> list[bytes]:
     return blocks
 
 
+def opus_frames(channels: int, frame: int, bitrate: int, frequency: float, milliseconds: int) -> list[bytes]:
+    """CBR CELT fullband frames of `frame` samples; size = bitrate * duration / 8."""
+    lib, enc = encoder(channels, frame, bitrate)
+    pcm = (ctypes.c_int16 * (frame * channels))()
+    out = ctypes.create_string_buffer(1500)
+    duration_ms = frame * 1000 // RATE
+    config = {120: 28, 240: 29, 480: 30, 960: 31}[frame]
+    toc = (config << 3) | (0x04 if channels == 2 else 0)
+    expected = bitrate * frame // RATE // 8
+    frames = []
+    for n in range(milliseconds // duration_ms):
+        for i in range(frame):
+            v = int(0.5 * 32767 * math.sin(2 * math.pi * frequency * (n * frame + i) / RATE))
+            for c in range(channels):
+                pcm[i * channels + c] = v
+        size = lib.opus_encode(ctypes.c_void_p(enc), pcm, frame, out, len(out))
+        if size != expected or out.raw[0] != toc:
+            raise RuntimeError(f"unexpected frame: {size} bytes (expected {expected}), TOC 0x{out.raw[0]:02X}")
+        frames.append(out.raw[:size])
+    return frames
+
+
+def plan_codecs() -> tuple[list[str], int, int]:
+    lines = ["# headset-probe codecs on 2b06: V <ms> <index> <Hz> <name> / W <ms> <char> <hex>"]
+    t, index = 1000, 0
+    # (name, channels, frame samples, bitrate, states)
+    configs = [
+        ("5 ms stereo 40 B", 2, 240, 64000, (0x0F, 0x07)),
+        ("5 ms stereo 60 B", 2, 240, 96000, (0x0F, 0x07)),
+        ("5 ms stereo 80 B", 2, 240, 128000, (0x0F, 0x07)),
+        ("5 ms stereo 100 B", 2, 240, 160000, (0x0F, 0x07)),
+        ("10 ms stereo 50 B", 2, 480, 40000, (0x0F, 0x07)),
+        ("10 ms stereo 100 B", 2, 480, 80000, (0x0F, 0x07)),
+        ("10 ms mono 50 B", 1, 480, 40000, (0x0F, 0x07)),
+        ("20 ms mono 50 B standalone", 1, 960, 20000, (0x0F, 0x07)),
+        ("20 ms stereo 100 B standalone", 2, 960, 40000, (0x0F,)),
+        ("5 ms stereo 50 B, state 0F constant", 2, 240, 80000, (0x0F,)),
+    ]
+    for name, channels, frame, bitrate, states in configs:
+        frequency = BASE_HZ + STEP_HZ * index
+        lines.append(f"V {t} {index} {frequency} 2b06 {name}")
+        step = frame * 1000 // RATE
+        for n, data in enumerate(opus_frames(channels, frame, bitrate, frequency, TONE_MS)):
+            state = states[n % len(states)]
+            lines.append(f"W {t + step * n} 2b06 {(bytes([0x00, state, len(data)]) + data).hex()}")
+        t += TONE_MS + GAP_MS
+        index += 1
+    return lines, t, index
+
+
+def plan_7fdf() -> tuple[list[str], int, int]:
+    lines = ["# headset-probe, careful 7fdf writes: V <ms> <index> 0 <name> / W <ms> 7fdf <hex>"]
+    frame = opus_frames(2, 240, 80000, 1000, 5)[0]
+    packet = opus_frames(1, 960, 40000, 1000, 20)[0]
+    steps = [
+        ("1 zero byte", [bytes(1)]),
+        ("2 zero bytes", [bytes(2)]),
+        ("4 zero bytes", [bytes(4)]),
+        ("20 zero bytes", [bytes(20)]),
+        ("[00 0F 32] + 50 zeros", [bytes([0x00, 0x0F, 0x32]) + bytes(50)]),
+        ("[00 01 32] + 50 zeros", [bytes([0x00, 0x01, 0x32]) + bytes(50)]),
+        ("[0F 32] + 50 zeros", [bytes([0x0F, 0x32]) + bytes(50)]),
+        ("[00 0F 32] + one 5 ms Opus frame", [bytes([0x00, 0x0F, 0x32]) + frame]),
+        ("[00 0F 32] + first half of a 20 ms packet", [bytes([0x00, 0x0F, 0x32]) + packet[:50]]),
+        ("10 x [00 0F 32] + 5 ms frames, 5 ms apart", [bytes([0x00, 0x0F, 0x32]) + frame] * 10),
+    ]
+    t = 1000
+    for index, (name, payloads) in enumerate(steps):
+        lines.append(f"V {t} {index} 0 7fdf {name}")
+        for n, payload in enumerate(payloads):
+            lines.append(f"W {t + 5 * n} 7fdf {payload.hex()}")
+        t += 1500
+    return lines, t, len(steps)
+
+
+def plan_b380() -> tuple[list[str], int, int]:
+    lines = ["# headset-probe on b380: V <ms> <index> <Hz> <name> / W <ms> b380 <hex>"]
+    t, index = 1000, 0
+    for offset in (0x09, 0x0B, 0x11, 0x29, 0x31, 0x41, 0x49):
+        for kind in ("5ms", "20ms"):
+            frequency = BASE_HZ + STEP_HZ * index
+            lines.append(f"V {t} {index} {frequency} b380 audio at 0x{offset:02X}, "
+                         + ("5 ms stereo frames, state 0F" if kind == "5ms" else "20 ms packet halves, states 0F/07"))
+            head = bytes(offset)  # 00 report ID + 8-byte zero command header + zeros up to the offset
+            if kind == "5ms":
+                for n, frame in enumerate(opus_frames(2, 240, 80000, frequency, TONE_MS)):
+                    lines.append(f"W {t + 5 * n} b380 {(head + bytes([0x0F, len(frame)]) + frame).hex()}")
+            else:
+                for n, packet in enumerate(opus_frames(1, 960, 40000, frequency, TONE_MS)):
+                    lines.append(f"W {t + 20 * n} b380 {(head + bytes([0x0F, 0x32]) + packet[:50]).hex()}")
+                    lines.append(f"W {t + 20 * n + 10} b380 {(head + bytes([0x07, 0x32]) + packet[50:]).hex()}")
+            t += TONE_MS + GAP_MS
+            index += 1
+    return lines, t, index
+
+
+def plan_audio_commands() -> tuple[list[str], int, int]:
+    lines = ["# headset-probe, audio commands: V <ms> <index> <Hz> <name> / C <ms> <cmd> <sub> <payload> / W ..."]
+    t, index = 1000, 0
+    commands = [("17", "01", ""), ("17", "03", ""), ("17", "04", ""), ("18", "02", ""), ("18", "04", ""),
+                ("17", "01", "01"), ("18", "02", "07")]
+    for cmd, sub, payload in commands:
+        for target in ("2b06", "b380"):
+            frequency = BASE_HZ + STEP_HZ * index
+            lines.append(f"V {t} {index} {frequency} {target} after {cmd}/{sub} {payload or '(no data)'}")
+            if target == "2b06":
+                lines.append(f"C {t} {cmd} {sub} {payload}".rstrip())
+            head = b"" if target == "2b06" else bytes(9)  # b380: 00 + empty command header
+            for n, frame in enumerate(opus_frames(2, 240, 80000, frequency, TONE_MS - 100)):
+                body = (bytes([0x00]) if target == "2b06" else b"") + bytes([0x0F, len(frame)]) + frame
+                lines.append(f"W {t + 100 + 5 * n} {target} {(head + body).hex()}")
+            t += TONE_MS + GAP_MS
+            index += 1
+    lines.append(f"C {t} 17 02 80bb000002f000")
+    lines.append(f"C {t + 50} 18 03 07")
+    return lines, t + 200, index
+
+
 def plan_sweep() -> tuple[list[str], int, int]:
     lines = ["# headset-probe sweep: V <ms> <index> <Hz> <name> / W <ms> <char> <hex> / C <ms> <cmd> <sub> <payload>"]
     t, index = 1000, 0
@@ -189,6 +326,34 @@ def plan_sweep() -> tuple[list[str], int, int]:
 
 
 def main() -> int:
+    if "--audio-cmds" in sys.argv:
+        args = [a for a in sys.argv[1:] if a != "--audio-cmds"]
+        lines, t, index = plan_audio_commands()
+        lines.append(f"E {t + 1000}")
+        Path(args[0]).write_text("\n".join(lines) + "\n")
+        print(f"{index} variants, {t / 1000:.1f} s, audio commands -> {args[0]}")
+        return 0
+    if "--b380" in sys.argv:
+        args = [a for a in sys.argv[1:] if a != "--b380"]
+        lines, t, index = plan_b380()
+        lines.append(f"E {t + 1000}")
+        Path(args[0]).write_text("\n".join(lines) + "\n")
+        print(f"{index} variants, {t / 1000:.1f} s, b380 -> {args[0]}")
+        return 0
+    if "--7fdf" in sys.argv:
+        args = [a for a in sys.argv[1:] if a != "--7fdf"]
+        lines, t, index = plan_7fdf()
+        lines.append(f"E {t + 1000}")
+        Path(args[0]).write_text("\n".join(lines) + "\n")
+        print(f"{index} steps, {t / 1000:.1f} s, careful 7fdf -> {args[0]}")
+        return 0
+    if "--codecs" in sys.argv:
+        args = [a for a in sys.argv[1:] if a != "--codecs"]
+        lines, t, index = plan_codecs()
+        lines.append(f"E {t + 1000}")
+        Path(args[0]).write_text("\n".join(lines) + "\n")
+        print(f"{index} variants, {t / 1000:.1f} s, codecs -> {args[0]}")
+        return 0
     if "--sweep" in sys.argv:
         args = [a for a in sys.argv[1:] if a != "--sweep"]
         lines, t, index = plan_sweep()

@@ -1301,12 +1301,17 @@ int cmd_notify_ble(int argc, char** argv) {
 
 int cmd_headset_probe(int argc, char** argv) {
     double scan_seconds = 120;
-    std::string plan_path, out_path = "headset-mic.opusraw";
+    std::string plan_path, out_path = "headset-mic.opusraw", watch;
     bool audio_setup = false;
+    std::size_t from = 0;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--audio-setup") {
             audio_setup = true;
+        } else if (arg == "--watch" && i + 1 < argc) {
+            watch = argv[++i];
+        } else if (arg == "--from" && i + 1 < argc) {
+            from = static_cast<std::size_t>(std::atoi(argv[++i]));
         } else if (arg == "--plan" && i + 1 < argc) {
             plan_path = argv[++i];
         } else if (arg == "--out" && i + 1 < argc) {
@@ -1319,11 +1324,20 @@ int cmd_headset_probe(int argc, char** argv) {
         }
     }
     if (plan_path.empty()) {
-        std::fprintf(stderr, "Usage: pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--scan N]\n");
+        std::fprintf(stderr, "Usage: pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--watch 7fde|d3bd]\n"
+                             "                                   [--from VARIANT] [--scan N]\n");
         return 2;
     }
+    const std::map<std::string, const char*, std::less<>> watchable = {{"7fde", proto::gatt::kUnknownInput},
+                                                                        {"d3bd", proto::gatt::kUnknownNotify}};
+    if (!watch.empty() && watchable.find(watch) == watchable.end()) {
+        std::fprintf(stderr, "error: --watch accepts 7fde or d3bd\n");
+        return 2;
+    }
+    // b380: the transport only accepts it with an all-zero command header (no command).
     const std::map<std::string, const char*, std::less<>> allowed = {{"2b06", proto::gatt::kHeadsetOutput},
-                                                                      {"7fdf", proto::gatt::kUnknownOutput}};
+                                                                      {"7fdf", proto::gatt::kUnknownOutput},
+                                                                      {"b380", proto::gatt::kUnknownAndCommand}};
     struct PlannedWrite {
         long long ms;
         const char* uuid;  // nullptr: a controller command (`command`, `sub`, `data` = payload)
@@ -1394,6 +1408,19 @@ int cmd_headset_probe(int argc, char** argv) {
             writes.push_back(std::move(w));
         }
     }
+    // --from N: start at variant N (after a disconnection), keeping the 1 s lead-in.
+    if (from > 0 && from < variants.size()) {
+        const long long shift = variants[from].first - 1000;
+        std::erase_if(writes, [&](const PlannedWrite& w) { return w.ms < variants[from].first; });
+        for (auto& w : writes) {
+            w.ms -= shift;
+        }
+        variants.erase(variants.begin(), variants.begin() + static_cast<std::ptrdiff_t>(from));
+        for (auto& v : variants) {
+            v.first -= shift;
+        }
+        end_ms -= shift;
+    }
     std::printf("Plan         %zu variants, %zu writes, %.1f s\n", variants.size(), writes.size(), end_ms / 1000.0);
     std::ofstream out(out_path, std::ios::binary);
     if (!out) {
@@ -1401,7 +1428,10 @@ int cmd_headset_probe(int argc, char** argv) {
         return 1;
     }
     // Fast link: no ThroughputOptimized request (15 ms), other links aligned on 15 ms.
-    auto listening = connect_for_listening(scan_seconds, true, false);
+    // With --watch, the microphone comes through the input channel and the watched
+    // characteristic through the extra listener.
+    auto listening = connect_for_listening(scan_seconds, true, false, InitMode::Full,
+                                           watch.empty() ? ble_win::InputChannel::Pro09 : ble_win::InputChannel::ProHeadset09);
     auto& ble = listening.ble;
     if (!ble) {
         return 1;
@@ -1449,29 +1479,48 @@ int cmd_headset_probe(int argc, char** argv) {
         out.write(reinterpret_cast<const char*>(length), sizeof(length));
         out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
     };
-    if (!ble->listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00},
-                     [&](proto::ByteSpan bytes, Clock::time_point at) {
-                         std::lock_guard lock(mutex);
-                         ++reports;
-                         const auto parsed = proto::parse_pro_headset_report(bytes);
-                         if (!parsed) {
-                             return;
-                         }
-                         ++states[parsed->state.headset_state];
-                         const auto packet = assembler.feed(*parsed);
-                         if (!packet || !plan_start || at < *plan_start) {
-                             return;
-                         }
-                         // Timeline anchored on the plan start: one record per 20 ms.
-                         const double due = std::chrono::duration<double, std::milli>(at - *plan_start).count() / 20.0;
-                         while (due - static_cast<double>(records) > 1.5) {
-                             write_record(nullptr, 0);
-                             ++records;
-                         }
-                         write_record(packet->data(), packet->size());
-                         ++records;
-                         ++packets;
-                     })) {
+    const auto on_microphone = [&](proto::ByteSpan bytes, Clock::time_point at) {
+        std::lock_guard lock(mutex);
+        ++reports;
+        const auto parsed = proto::parse_pro_headset_report(bytes);
+        if (!parsed) {
+            return;
+        }
+        ++states[parsed->state.headset_state];
+        const auto packet = assembler.feed(*parsed);
+        if (!packet || !plan_start || at < *plan_start) {
+            return;
+        }
+        // Timeline anchored on the plan start: one record per 20 ms.
+        const double due = std::chrono::duration<double, std::milli>(at - *plan_start).count() / 20.0;
+        while (due - static_cast<double>(records) > 1.5) {
+            write_record(nullptr, 0);
+            ++records;
+        }
+        write_record(packet->data(), packet->size());
+        ++records;
+        ++packets;
+    };
+    std::size_t watched = 0;
+    bool listening_ok = false;
+    if (watch.empty()) {
+        listening_ok = ble->listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00}, on_microphone);
+    } else {
+        listening_ok = ble->start([&](const transport::InputReport& r) { on_microphone(r.bytes, r.received); }) &&
+                       ble->listen(watchable.at(watch), std::nullopt, [&](proto::ByteSpan bytes, Clock::time_point at) {
+                           std::lock_guard lock(mutex);
+                           if (++watched <= 20) {
+                               const double t = plan_start ? std::chrono::duration<double>(at - *plan_start).count() : 0.0;
+                               std::printf("%7.3f s    %s notify %zu B:", t, watch.c_str(), bytes.size());
+                               for (std::size_t i = 0; i < std::min<std::size_t>(bytes.size(), 40); ++i) {
+                                   std::printf(" %02x", bytes[i]);
+                               }
+                               std::printf("\n");
+                               std::fflush(stdout);
+                           }
+                       });
+    }
+    if (!listening_ok) {
         std::fprintf(stderr, "error: %s\n", ble->last_error().c_str());
         return 1;
     }
@@ -1484,12 +1533,19 @@ int cmd_headset_probe(int argc, char** argv) {
         std::lock_guard lock(mutex);
         plan_start = start;
     }
-    std::size_t ok = 0, failed = 0, next_variant = 0;
+    std::size_t ok = 0, failed = 0, next_variant = 0, index = 0;
     std::string first_error;
     for (const auto& w : writes) {
-        if (stop_requested() || !ble->connected()) {
+        if (!ble->connected()) {
+            std::printf("%7.3f s    DISCONNECTED (after write %zu of %zu, during: %s)\n",
+                        std::chrono::duration<double>(Clock::now() - start).count(), index, writes.size(),
+                        next_variant > 0 ? variants[next_variant - 1].second.c_str() : "start");
             break;
         }
+        if (stop_requested()) {
+            break;
+        }
+        ++index;
         std::this_thread::sleep_until(start + std::chrono::milliseconds(w.ms));
         while (next_variant < variants.size() && variants[next_variant].first <= w.ms) {
             std::printf("%7.1f s    %s\n", variants[next_variant].first / 1000.0, variants[next_variant].second.c_str());
@@ -1525,9 +1581,12 @@ int cmd_headset_probe(int argc, char** argv) {
             }
         }
     }
-    std::this_thread::sleep_until(start + std::chrono::milliseconds(end_ms));
+    while (Clock::now() < start + std::chrono::milliseconds(end_ms) && ble->connected() && !stop_requested()) {
+        std::this_thread::sleep_for(50ms);
+    }
     timeEndPeriod(1);
     ble->stop_listening();
+    ble->stop();
     std::lock_guard lock(mutex);
     out.close();
     std::printf("Writes       %zu accepted, %zu failed%s%s\n", ok, failed, first_error.empty() ? "" : ", first error: ",
@@ -1538,9 +1597,68 @@ int cmd_headset_probe(int argc, char** argv) {
         std::printf(" 0x%02X x%zu", state, count);
     }
     std::printf("\n");
-    if (const auto interval = ble->connection_interval_ms()) {
-        std::printf("Link         connection interval %.2f ms\n", *interval);
+    if (!watch.empty()) {
+        std::printf("Watched      %zu notification(s) on %s\n", watched, watch.c_str());
     }
+    std::printf("Link         %s\n", ble->connected() ? "still connected" : "DISCONNECTED");
+    return 0;
+}
+
+// --- pad2link-cli report-scan --ble -----------------------------------------------------
+// Research: where does the command header sit in a combined report? For each offset, sends the
+// read-only command 10/01 (firmware info) after that many bytes (report ID 00 + zeros), padded
+// with zeros to a fixed length, on ...b379 (known: 0x21) or ...b380 (unknown). The offsets that
+// get an answer locate the header, hence the size of the block before it.
+
+int cmd_report_scan(int argc, char** argv) {
+    double scan_seconds = 120;
+    std::string which = "b380";
+    std::size_t max_offset = 0x90;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--char" && i + 1 < argc) {
+            which = argv[++i];
+        } else if (arg == "--max" && i + 1 < argc) {
+            max_offset = std::strtoul(argv[++i], nullptr, 0);
+        } else if (arg == "--scan" && i + 1 < argc) {
+            scan_seconds = std::atof(argv[++i]);
+        } else if (arg != "--ble") {
+            which.clear();
+            break;
+        }
+    }
+    const char* uuid = which == "b379" ? proto::gatt::kRumbleAndCommand
+                       : which == "b380" ? proto::gatt::kUnknownAndCommand
+                                         : nullptr;
+    if (!uuid || max_offset < 1 || max_offset > 0x180) {
+        std::fprintf(stderr, "Usage: pad2link-cli report-scan --ble [--char b379|b380] [--max OFFSET] [--scan N]\n");
+        return 2;
+    }
+    auto listening = connect_for_listening(scan_seconds, false, false);
+    auto& ble = listening.ble;
+    if (!ble) {
+        return 1;
+    }
+    const auto request = proto::make_firmware_info(proto::Transport::Bluetooth);  // 10/01, read-only
+    const std::size_t total = max_offset + request.size;  // same length for every offset
+    std::printf("Scanning     %s, command 10/01 at offsets 1..0x%zX, reports of %zu bytes\n", which.c_str(), max_offset, total);
+    std::fflush(stdout);
+    std::vector<std::size_t> answered;
+    for (std::size_t offset = 1; offset <= max_offset && ble->connected() && !stop_requested(); ++offset) {
+        std::vector<std::uint8_t> prefix(offset, 0x00);
+        const auto answer = ble->command_through(uuid, proto::ByteSpan(prefix.data(), prefix.size()), request.view(),
+                                                 total - offset - request.size, 250);
+        if (answer) {
+            answered.push_back(offset);
+            std::printf("  offset 0x%02zX (%zu): answered:", offset, offset);
+            for (std::size_t i = 0; i < std::min<std::size_t>(answer->size(), 24); ++i) {
+                std::printf(" %02x", (*answer)[i]);
+            }
+            std::printf("\n");
+            std::fflush(stdout);
+        }
+    }
+    std::printf("Answered     %zu offset(s)%s\n", answered.size(), ble->connected() ? "" : "  (DISCONNECTED during the scan)");
     return 0;
 }
 

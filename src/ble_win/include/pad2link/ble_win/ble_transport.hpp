@@ -149,10 +149,20 @@ public:
     virtual bool rediscover_services() = 0;
 
     // Research: write to a characteristic of the controller service or of the 00c5af5d service
-    // (without response unless `with_response`). Refuses the
+    // (without response unless `with_response`). ...b380 is accepted only with its command
+    // header (bytes 1-8) all zero. Refuses the
     // characteristics that carry commands (commands, rumble + command, large command, unknown +
     // command): commands only go through command(), which callers check with check_host_command.
     virtual bool write_characteristic(std::string_view uuid, protocol::ByteSpan data, bool with_response = false) = 0;
+
+    // Research: sends `request` embedded in a combined report (rumble + command ...b379, or
+    // unknown + command ...b380): `prefix`, then the command, then `padding` zero bytes, and waits
+    // for the command's response like command(). The command must pass check_host_command.
+    [[nodiscard]] virtual std::optional<std::vector<std::uint8_t>> command_through(std::string_view uuid,
+                                                                                   protocol::ByteSpan prefix,
+                                                                                   protocol::ByteSpan request,
+                                                                                   std::size_t padding,
+                                                                                   unsigned timeout_ms) = 0;
 };
 
 // Connects to the controller and enables its command channel. Input reports start with

@@ -49,8 +49,9 @@ int usage() {
         "  pad2link-cli gatt --ble [--scan N]\n"
         "  pad2link-cli mic --ble [--seconds N] [--out FILE] [--rate 85|none|XXXX] [--align-others] [--no-low-latency]\n"
         "                          [--init full|leds|none] [--with-05] [--rediscover MS] [--scan N]\n"
+        "  pad2link-cli report-scan --ble [--char b379|b380] [--max OFFSET] [--scan N]\n"
         "  pad2link-cli flash-read --usb|--ble --start ADDR --length N --out FILE   (read-only, private ranges refused)\n"
-        "  pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--scan N]\n"
+        "  pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--watch 7fde|d3bd] [--from N] [--scan N]\n"
         "  pad2link-cli notify --ble <characteristic uuid> [--seconds N] [--rate 85|none|XXXX] [--scan N]\n"
         "  pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N] [--any-host]\n"
         "  pad2link-cli bridge --ble [--scan N] [--seconds N] [--report 05|09] [--align-others] [--raw-y] [--trace] [--no-attach]\n"
@@ -231,6 +232,9 @@ int main(int argc, char** argv) {
     }
     if (command == "scan" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_scan_ble(argc, argv);
+    }
+    if (command == "report-scan" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_report_scan(argc, argv);
     }
     if (command == "flash-read") {
         return pad2link::cli::cmd_flash_read(argc, argv);
