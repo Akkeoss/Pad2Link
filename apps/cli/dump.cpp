@@ -755,6 +755,15 @@ int cmd_links_ble(int, char**) {
     if (links.empty()) {
         std::printf("(no Bluetooth LE device connected)\n");
     }
+    std::string preset_error;
+    std::printf("\nWindows presets (BluetoothLEPreferredConnectionParameters):\n");
+    for (const auto& p : ble_win::connection_presets(preset_error)) {
+        std::printf("  %-20s interval %.2f-%.2f ms, latency %u, timeout %.0f ms\n", p.name.c_str(), p.min_interval_ms,
+                    p.max_interval_ms, p.latency, p.timeout_ms);
+    }
+    if (!preset_error.empty()) {
+        std::printf("  (%s)\n", preset_error.c_str());
+    }
     return 0;
 }
 
@@ -984,7 +993,13 @@ struct Listening {
     std::unique_ptr<ble_win::LinkAlignment> alignment;
 };
 
-Listening connect_for_listening(double scan_seconds, bool align_others = false, bool low_latency = true) {
+// Start-up sent after connecting: the console's sequence (full), player LEDs only (what
+// jony25's tool sends), or nothing.
+enum class InitMode { Full, Leds, None };
+
+Listening connect_for_listening(double scan_seconds, bool align_others = false, bool low_latency = true,
+                                InitMode init_mode = InitMode::Full,
+                                ble_win::InputChannel channel = ble_win::InputChannel::Pro09) {
     std::string error;
     const auto adapter = ble_win::default_adapter(error);
     if (!adapter) {
@@ -1002,14 +1017,22 @@ Listening connect_for_listening(double scan_seconds, bool align_others = false, 
         return {};
     }
     Listening out;
-    out.ble = ble_win::connect_ble_transport(found->address, ble_win::InputChannel::Pro09, error);
+    out.ble = ble_win::connect_ble_transport(found->address, channel, error);
     if (!out.ble) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return {};
     }
     std::printf("Controller   %s, RSSI %d dBm\n", format_address(found->address).c_str(), found->rssi_dbm);
-    const auto init = transport::initialize_ble(*out.ble, proto::kPlayerLedPatterns[0]);
-    std::printf("Init         %zu/%zu commands answered\n", init.answered, init.sent);
+    if (init_mode == InitMode::Full) {
+        const auto init = transport::initialize_ble(*out.ble, proto::kPlayerLedPatterns[0]);
+        std::printf("Init         console sequence, %zu/%zu commands answered\n", init.answered, init.sent);
+    } else if (init_mode == InitMode::Leds) {
+        const auto leds = proto::make_player_leds(proto::Transport::Bluetooth, proto::kPlayerLedPatterns[0]);
+        const auto answer = out.ble->command(leds.view(), transport::kDefaultCommandTimeoutMs);
+        std::printf("Init         player LEDs only, %s\n", answer ? "answered" : "no answer");
+    } else {
+        std::printf("Init         none\n");
+    }
     if (low_latency) {
         (void)out.ble->request_low_latency();
     }
@@ -1023,9 +1046,11 @@ Listening connect_for_listening(double scan_seconds, bool align_others = false, 
     return out;
 }
 
-// Prints every change of the connection interval while waiting.
-void wait_while_connected(ble_win::BleTransport& ble, double seconds) {
+// Prints every change of the connection interval while waiting. `rediscover_ms` > 0: an
+// uncached service discovery that often (experiment, see BleTransport::rediscover_services).
+void wait_while_connected(ble_win::BleTransport& ble, double seconds, int rediscover_ms = 0) {
     const auto start = Clock::now();
+    auto next_discovery = start;
     const auto end = start + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
     std::optional<double> shown;
     auto next_check = start;
@@ -1039,6 +1064,10 @@ void wait_while_connected(ble_win::BleTransport& ble, double seconds) {
                 std::fflush(stdout);
                 shown = interval;
             }
+        }
+        if (rediscover_ms > 0 && Clock::now() >= next_discovery) {
+            next_discovery = Clock::now() + std::chrono::milliseconds(rediscover_ms);
+            (void)ble.rediscover_services();
         }
         std::this_thread::sleep_for(50ms);
     }
@@ -1054,13 +1083,22 @@ int cmd_mic_ble(int argc, char** argv) {
     double scan_seconds = 120, seconds = 10;
     std::string out_path = "mic.opusraw";
     std::optional<std::array<std::uint8_t, 2>> rate = std::array<std::uint8_t, 2>{0x85, 0x00};
-    bool align_others = false, low_latency = true;
+    bool align_others = false, low_latency = true, with_05 = false;
+    int rediscover_ms = 0;
+    InitMode init_mode = InitMode::Full;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--scan" && i + 1 < argc) {
             scan_seconds = std::atof(argv[++i]);
         } else if (arg == "--seconds" && i + 1 < argc) {
             seconds = std::atof(argv[++i]);
+        } else if (arg == "--init" && i + 1 < argc) {
+            const std::string_view mode = argv[++i];
+            init_mode = mode == "leds" ? InitMode::Leds : mode == "none" ? InitMode::None : InitMode::Full;
+        } else if (arg == "--with-05") {
+            with_05 = true;
+        } else if (arg == "--rediscover" && i + 1 < argc) {
+            rediscover_ms = std::atoi(argv[++i]);
         } else if (arg == "--out" && i + 1 < argc) {
             out_path = argv[++i];
         } else if (arg == "--rate" && i + 1 < argc && parse_report_rate(argv[i + 1], rate)) {
@@ -1071,7 +1109,7 @@ int cmd_mic_ble(int argc, char** argv) {
             low_latency = false;
         } else if (arg != "--ble") {
             std::fprintf(stderr, "Usage: pad2link-cli mic --ble [--seconds N] [--out FILE] [--rate 85|none|XXXX] [--align-others]\n"
-                                 "                          [--no-low-latency] [--scan N]\n");
+                                 "                          [--no-low-latency] [--init full|leds|none] [--with-05] [--rediscover MS] [--scan N]\n");
             return 2;
         }
     }
@@ -1080,9 +1118,16 @@ int cmd_mic_ble(int argc, char** argv) {
         std::fprintf(stderr, "error: cannot create %s\n", out_path.c_str());
         return 1;
     }
-    auto listening = connect_for_listening(scan_seconds, align_others, low_latency);
+    auto listening = connect_for_listening(scan_seconds, align_others, low_latency, init_mode,
+                                           with_05 ? ble_win::InputChannel::Unified05 : ble_win::InputChannel::Pro09);
     auto& ble = listening.ble;
     if (!ble) {
+        return 1;
+    }
+    // Optionally keep report 0x05 flowing too, as jony25's tool does.
+    std::atomic<std::size_t> unified_reports{0};
+    if (with_05 && !ble->start([&unified_reports](const transport::InputReport&) { ++unified_reports; })) {
+        std::fprintf(stderr, "error: cannot start report 0x05: %s\n", ble->last_error().c_str());
         return 1;
     }
 
@@ -1095,12 +1140,23 @@ int cmd_mic_ble(int argc, char** argv) {
         // empty record, which the decoder conceals.
         std::size_t records = 0, missing = 0;
         Clock::time_point first_packet{};
+        // Byte 0 counts the reports the controller produces: its steps show the reports it
+        // skipped (step 1 = none).
+        std::optional<std::uint8_t> last_counter;
+        std::array<std::size_t, 6> counter_steps{};  // 0, 1, 2, 3, 4, >= 5
     } stats;
     std::mutex mutex;
     proto::MicAssembler assembler;
     const bool started = ble->listen(proto::gatt::kInputProHeadset, rate, [&](proto::ByteSpan bytes, Clock::time_point at) {
         std::lock_guard lock(mutex);
         stats.stream.add(bytes.size(), at);
+        if (!bytes.empty()) {
+            if (stats.last_counter) {
+                const auto step = static_cast<std::uint8_t>(bytes[0] - *stats.last_counter);
+                ++stats.counter_steps[std::min<std::size_t>(step, 5)];
+            }
+            stats.last_counter = bytes[0];
+        }
         const auto parsed = proto::parse_pro_headset_report(bytes);
         if (!parsed) {
             ++stats.unparsed;
@@ -1142,11 +1198,17 @@ int cmd_mic_ble(int argc, char** argv) {
     std::printf("Recording    %.0f s into %s, report rate %s: speak into the headset microphone (Enter to stop)\n",
                 seconds, out_path.c_str(), rate_text(rate).c_str());
     std::fflush(stdout);
-    wait_while_connected(*ble, seconds);
+    wait_while_connected(*ble, seconds, rediscover_ms);
     ble->stop_listening();
     std::lock_guard lock(mutex);
     out.close();
     stats.stream.print("Reports");
+    const auto& c = stats.counter_steps;
+    std::printf("Counter      steps 0 x%zu, 1 x%zu, 2 x%zu, 3 x%zu, 4 x%zu, >=5 x%zu  (1 = no report skipped)\n", c[0], c[1],
+                c[2], c[3], c[4], c[5]);
+    if (with_05) {
+        std::printf("Report 0x05  %zu received alongside\n", unified_reports.load());
+    }
     std::printf("Audio        %zu unparsed, %zu with an audio chunk, %zu chunk(s) identical to the previous\nStates      ",
                 stats.unparsed, stats.with_audio, stats.repeated_chunks);
     for (const auto& [state, count] : stats.states) {

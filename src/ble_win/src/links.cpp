@@ -34,6 +34,23 @@ std::string phy_name(const BluetoothLEConnectionPhyInfo& info) {
 
 }  // namespace
 
+std::vector<ConnectionPreset> connection_presets(std::string& error) {
+    ensure_apartment();
+    std::vector<ConnectionPreset> presets;
+    try {
+        const auto add = [&presets](const char* name, const BluetoothLEPreferredConnectionParameters& p) {
+            presets.push_back(ConnectionPreset{name, p.MinConnectionInterval() * 1.25, p.MaxConnectionInterval() * 1.25,
+                                               p.ConnectionLatency(), p.LinkTimeout() * 10.0});
+        };
+        add("Balanced", BluetoothLEPreferredConnectionParameters::Balanced());
+        add("ThroughputOptimized", BluetoothLEPreferredConnectionParameters::ThroughputOptimized());
+        add("PowerOptimized", BluetoothLEPreferredConnectionParameters::PowerOptimized());
+    } catch (const winrt::hresult_error& e) {
+        error = describe("cannot read the connection presets", e);
+    }
+    return presets;
+}
+
 std::vector<LinkInfo> connected_le_links(std::string& error) {
     ensure_apartment();
     std::vector<LinkInfo> links;

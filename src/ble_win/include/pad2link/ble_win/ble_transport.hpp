@@ -42,6 +42,16 @@ struct LinkInfo {
 // mice, and the controller while Pad2Link holds it).
 [[nodiscard]] std::vector<LinkInfo> connected_le_links(std::string& error);
 
+// The connection parameter presets of BluetoothLEPreferredConnectionParameters (Windows 11),
+// as this Windows build defines them.
+struct ConnectionPreset {
+    std::string name;
+    double min_interval_ms = 0, max_interval_ms = 0;
+    unsigned latency = 0;
+    double timeout_ms = 0;
+};
+[[nodiscard]] std::vector<ConnectionPreset> connection_presets(std::string& error);
+
 // Experiment: asks Windows for ThroughputOptimized parameters on the OTHER connected LE devices
 // (keyboard, mouse...) so that every link runs at the controller's 15 ms rhythm and the adapter
 // can interleave them without collisions. The requests last until this object is destroyed (or
@@ -133,6 +143,10 @@ public:
     virtual bool listen(std::string_view uuid, std::optional<std::array<std::uint8_t, 2>> report_rate,
                         RawHandler handler) = 0;
     virtual void stop_listening() = 0;
+
+    // Experiment: uncached GATT service discovery. Windows asks for 7.5-20 ms while it discovers
+    // services (HCI trace, 25/11/2026); repeating it may keep that range.
+    virtual bool rediscover_services() = 0;
 };
 
 // Connects to the controller and enables its command channel. Input reports start with

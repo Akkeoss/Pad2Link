@@ -313,6 +313,16 @@ public:
         stop_listening_locked();
     }
 
+    bool rediscover_services() override {
+        try {
+            const auto services = device_.GetGattServicesAsync(BluetoothCacheMode::Uncached).get();
+            return services.Status() == GattCommunicationStatus::Success;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe("service discovery failed", e));
+            return false;
+        }
+    }
+
 private:
     static std::string status_text(GattCommunicationStatus status) {
         switch (status) {
