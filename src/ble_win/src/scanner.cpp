@@ -36,7 +36,8 @@ std::optional<AdapterInfo> default_adapter(std::string& error) {
 }
 
 std::optional<FoundController> scan_for_controller(std::chrono::milliseconds timeout, std::uint64_t host_address,
-                                                   std::string& error, const std::function<bool()>& cancelled) {
+                                                   std::string& error, const std::function<bool()>& cancelled,
+                                                   bool other_hosts) {
     ensure_apartment();
     std::mutex mutex;
     std::condition_variable found_signal;
@@ -55,12 +56,13 @@ std::optional<FoundController> scan_for_controller(std::chrono::milliseconds tim
                 if (!ad || !ad->is_switch2_pro()) {
                     continue;
                 }
-                if (ad->host && (host_address == 0 || proto::to_u64(*ad->host) != host_address)) {
+                if (ad->host && !other_hosts && (host_address == 0 || proto::to_u64(*ad->host) != host_address)) {
                     continue;  // reconnecting to another host
                 }
                 std::lock_guard lock(mutex);
                 if (!found) {
-                    found = FoundController{args.BluetoothAddress(), *ad, args.RawSignalStrengthInDBm()};
+                    found = FoundController{args.BluetoothAddress(), *ad, args.RawSignalStrengthInDBm(),
+                                            args.IsConnectable(), args.IsDirected()};
                     found_signal.notify_one();
                 }
             }
@@ -119,7 +121,8 @@ bool scan_all_advertisements(std::chrono::milliseconds duration,
                     continue;
                 }
                 if (const auto ad = proto::parse_advertisement(to_bytes(data.Data()))) {
-                    on_advertisement(FoundController{args.BluetoothAddress(), *ad, args.RawSignalStrengthInDBm()});
+                    on_advertisement(FoundController{args.BluetoothAddress(), *ad, args.RawSignalStrengthInDBm(),
+                                                  args.IsConnectable(), args.IsDirected()});
                 }
             }
         });

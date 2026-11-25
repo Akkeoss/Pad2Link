@@ -59,15 +59,19 @@ struct FoundController {
     std::uint64_t address = 0;
     protocol::ControllerAdvertisement advertisement;
     std::int16_t rssi_dbm = 0;
+    bool connectable = false;
+    bool directed = false;  // addressed to one host: only that host can connect
 };
 
 // Waits for a Switch 2 Pro Controller advertisement: a discovery advertisement (SYNC button),
 // or a reconnection to `host_address` (ignored when 0). Reconnections to another host (a
-// console) are skipped. Returns nullopt on timeout or error (`error` says which).
-// `cancelled`, polled a few times per second, ends the scan early (e.g. Enter in the CLI).
+// console) are skipped unless `other_hosts` is true. Returns nullopt on timeout or error
+// (`error` says which). `cancelled`, polled a few times per second, ends the scan early (e.g.
+// Enter in the CLI).
 [[nodiscard]] std::optional<FoundController> scan_for_controller(std::chrono::milliseconds timeout,
                                                                  std::uint64_t host_address, std::string& error,
-                                                                 const std::function<bool()>& cancelled = {});
+                                                                 const std::function<bool()>& cancelled = {},
+                                                                 bool other_hosts = false);
 
 // Diagnostics: reports every Nintendo advertisement seen for `duration`, unfiltered (any product,
 // any host). The callback runs on a WinRT thread.

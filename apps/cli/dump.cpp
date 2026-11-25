@@ -775,9 +775,17 @@ int cmd_scan_ble(int argc, char** argv) {
     std::printf("This PC      %s\n", format_address(adapter->address).c_str());
     std::printf("Listening    %.0f s for Nintendo advertisements (press buttons, SYNC...; Enter to stop)\n", seconds);
     std::fflush(stdout);
+    // A burst is a run of identical advertisements with gaps under kBurstGap: how long the
+    // controller advertises after a button press, or until a host connects.
+    constexpr auto kBurstGap = std::chrono::seconds(2);
+    struct Burst {
+        Clock::time_point first, last;
+        std::size_t count = 0;
+    };
     std::mutex mutex;
-    std::map<std::string, std::size_t> seen;  // one line per distinct advertisement kind
+    std::map<std::string, std::vector<Burst>> seen;  // per distinct advertisement kind
     const auto started = Clock::now();
+    const auto at = [&started](Clock::time_point t) { return std::chrono::duration<double>(t - started).count(); };
     const bool ok = ble_win::scan_all_advertisements(
         std::chrono::milliseconds(static_cast<long long>(seconds * 1000)),
         [&](const ble_win::FoundController& c) {
@@ -787,19 +795,32 @@ int cmd_scan_ble(int argc, char** argv) {
                                    ? std::string(ad.wake ? "wake" : "reconnection") + " for THIS PC"
                                    : std::string(ad.wake ? "wake" : "reconnection") + " for another host " +
                                          format_address(proto::to_u64(*ad.host));
+            kind += c.connectable ? (c.directed ? " [connectable, directed]" : " [connectable, undirected]")
+                                  : " [not connectable]";
             char product[16];
             std::snprintf(product, sizeof(product), "%04X:%04X", ad.vendor_id, ad.product_id);
             const std::string key = format_address(c.address) + " " + product + " " + kind;
+            const auto now = Clock::now();
             std::lock_guard lock(mutex);
-            if (seen[key]++ == 0) {
-                std::printf("%7.1f s    %s %s, RSSI %d dBm, %s\n",
-                            std::chrono::duration<double>(Clock::now() - started).count(),
-                            format_address(c.address).c_str(), product, c.rssi_dbm, kind.c_str());
+            auto& bursts = seen[key];
+            if (bursts.empty() || now - bursts.back().last > kBurstGap) {
+                bursts.push_back(Burst{now, now, 0});
+                std::printf("%7.1f s    %s %s, RSSI %d dBm, %s\n", at(now), format_address(c.address).c_str(), product,
+                            c.rssi_dbm, kind.c_str());
                 std::fflush(stdout);
             }
+            bursts.back().last = now;
+            ++bursts.back().count;
         },
         error, [] { return stop_requested(); });
     std::printf("Seen         %zu distinct advertisement kind(s)\n", seen.size());
+    for (const auto& [key, bursts] : seen) {
+        std::printf("  %s\n", key.c_str());
+        for (const auto& b : bursts) {
+            std::printf("    %7.1f s -> %7.1f s  lasted %5.1f s, %zu advertisement(s)\n", at(b.first), at(b.last),
+                        std::chrono::duration<double>(b.last - b.first).count(), b.count);
+        }
+    }
     if (!ok) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -909,7 +930,7 @@ void print_info(transport::Transport& t, Monitor& monitor, const transport::Devi
 }  // namespace
 
 int cmd_info(int argc, char** argv) {
-    bool usb = false, ble = false, show_serial = false, raw_pairing = false;
+    bool usb = false, ble = false, show_serial = false, raw_pairing = false, any_host = false;
     double scan_seconds = 120;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -921,6 +942,8 @@ int cmd_info(int argc, char** argv) {
             show_serial = true;
         } else if (arg == "--raw-pairing") {
             raw_pairing = true;
+        } else if (arg == "--any-host") {
+            any_host = true;
         } else if (arg == "--scan" && i + 1 < argc) {
             scan_seconds = std::atof(argv[++i]);
         } else {
@@ -929,7 +952,7 @@ int cmd_info(int argc, char** argv) {
         }
     }
     if (usb == ble) {
-        std::fprintf(stderr, "Usage: pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N]\n");
+        std::fprintf(stderr, "Usage: pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N] [--any-host]\n");
         return 2;
     }
     std::string error;
@@ -965,14 +988,24 @@ int cmd_info(int argc, char** argv) {
     }
     std::printf("This PC      %s\n", format_address(this_pc).c_str());
     install_stop_requests();
-    std::printf("Scanning     up to %.0f s (Enter to cancel): press a button (paired) or SYNC\n", scan_seconds);
+    std::printf("Scanning     up to %.0f s (Enter to cancel): press a button (%s) or SYNC\n", scan_seconds,
+                any_host ? "paired with any host" : "paired with this PC");
     std::fflush(stdout);
-    const auto found = ble_win::scan_for_controller(
-        std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)), this_pc, error, [] { return stop_requested(); });
+    const auto found = ble_win::scan_for_controller(std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)),
+                                                    this_pc, error, [] { return stop_requested(); }, any_host);
     if (!found) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
     }
+    if (const auto& host = found->advertisement.host) {
+        const std::uint64_t target = proto::to_u64(*host);
+        std::printf("Advertising  %s for %s%s", found->advertisement.wake ? "wake" : "reconnection",
+                    format_address(target).c_str(), target == this_pc ? " (this PC)" : " (another host, --any-host)");
+    } else {
+        std::printf("Advertising  discovery (SYNC)");
+    }
+    std::printf(", %s\n", found->connectable ? (found->directed ? "connectable, directed" : "connectable, undirected")
+                                             : "not connectable");
     auto t = ble_win::connect_ble_transport(found->address, ble_win::InputChannel::Pro09, error);
     if (!t) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
