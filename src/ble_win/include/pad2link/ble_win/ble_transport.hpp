@@ -147,6 +147,12 @@ public:
     // Experiment: uncached GATT service discovery. Windows asks for 7.5-20 ms while it discovers
     // services (HCI trace, 25/11/2026); repeating it may keep that range.
     virtual bool rediscover_services() = 0;
+
+    // Research: write to a characteristic of the controller service or of the 00c5af5d service
+    // (without response unless `with_response`). Refuses the
+    // characteristics that carry commands (commands, rumble + command, large command, unknown +
+    // command): commands only go through command(), which callers check with check_host_command.
+    virtual bool write_characteristic(std::string_view uuid, protocol::ByteSpan data, bool with_response = false) = 0;
 };
 
 // Connects to the controller and enables its command channel. Input reports start with

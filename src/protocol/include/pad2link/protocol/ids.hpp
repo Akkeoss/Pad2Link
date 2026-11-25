@@ -111,6 +111,8 @@ inline constexpr std::uint8_t kPro = 0x09;
 
 namespace gatt {
 inline constexpr const char* kService = "ab7de9be-89fe-49ad-828f-118f09df7fd0";
+inline constexpr const char* kSystemService = "00c5af5d-1964-4e30-8f51-1956f96bd280";  // usage unknown
+inline constexpr const char* kSystemWrite = "00c5af5d-1964-4e30-8f51-1956f96bd282";    // the console writes 01 00 first
 inline constexpr const char* kInputUnified = "ab7de9be-89fe-49ad-828f-118f09df7fd2";     // report 0x05
 inline constexpr const char* kInputPro = "7492866c-ec3e-4619-8258-32755ffcc0f8";         // report 0x09
 inline constexpr const char* kInputProHeadset = "7492866c-ec3e-4619-8258-32755ffcc0f9";  // 0x09 + mic audio (fw >= 2.0.0)
@@ -118,6 +120,8 @@ inline constexpr const char* kRumbleOutput = "cc483f51-9258-427d-a939-630c31f72b
 inline constexpr const char* kHeadsetOutput = "cc483f51-9258-427d-a939-630c31f72b06";    // format unknown (research)
 inline constexpr const char* kCommandWrite = "649d4ac9-8eb7-4e6c-af44-1ea54fe5f005";
 inline constexpr const char* kRumbleAndCommand = "3dacbc7e-6955-40b5-8eaf-6f9809e8b379";
+inline constexpr const char* kUnknownAndCommand = "3dacbc7e-6955-40b5-8eaf-6f9809e8b380";  // carries a command too
+inline constexpr const char* kUnknownOutput = "ab7de9be-89fe-49ad-828f-118f09df7fdf";       // write, format unknown
 inline constexpr const char* kLargeCommand = "4147423d-fdae-4df7-a4f7-d23e5df59f8d";
 inline constexpr const char* kCommandResponse = "c765a961-d9d8-4d36-a20a-5315b111836a";
 inline constexpr const char* kExtendedResponse = "506d9f7d-4278-4e95-a549-326ba77657e0";

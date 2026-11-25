@@ -114,6 +114,18 @@ public:
                 error = "command characteristics missing";
                 return false;
             }
+            // The 00c5af5d service (usage unknown; the console writes 01 00 to ...d282 first).
+            const auto system = device_.GetGattServicesForUuidAsync(parse_uuid(proto::gatt::kSystemService),
+                                                                    BluetoothCacheMode::Uncached)
+                                    .get();
+            if (system.Status() == GattCommunicationStatus::Success && system.Services().Size() > 0) {
+                const auto chars = system.Services().GetAt(0).GetCharacteristicsAsync(BluetoothCacheMode::Uncached).get();
+                if (chars.Status() == GattCommunicationStatus::Success) {
+                    for (const auto& c : chars.Characteristics()) {
+                        all_characteristics_.push_back(c);
+                    }
+                }
+            }
             response_token_ = response_.ValueChanged(
                 [this](const Characteristic&, const GattValueChangedEventArgs& args) { on_response(args, 0); });
             if (!enable_notifications(response_, error)) {
@@ -311,6 +323,39 @@ public:
     void stop_listening() override {
         std::lock_guard lock(listen_mutex_);
         stop_listening_locked();
+    }
+
+    bool write_characteristic(std::string_view uuid, proto::ByteSpan data, bool with_response) override {
+        const auto wanted = parse_uuid(uuid);
+        for (const char* forbidden : {proto::gatt::kCommandWrite, proto::gatt::kRumbleAndCommand, proto::gatt::kLargeCommand,
+                                      proto::gatt::kUnknownAndCommand}) {
+            if (wanted == parse_uuid(forbidden)) {
+                set_error("refused: this characteristic carries controller commands");
+                return false;
+            }
+        }
+        const auto found = std::find_if(all_characteristics_.begin(), all_characteristics_.end(),
+                                        [&wanted](const Characteristic& c) { return c.Uuid() == wanted; });
+        if (found == all_characteristics_.end()) {
+            set_error("characteristic not found in the controller service");
+            return false;
+        }
+        if (!with_response) {
+            return write(*found, data.data(), data.size(), "characteristic write");
+        }
+        try {
+            const auto result = found->WriteValueWithResultAsync(to_buffer(data.data(), data.size()),
+                                                                 GattWriteOption::WriteWithResponse)
+                                    .get();
+            if (result.Status() != GattCommunicationStatus::Success) {
+                set_error("characteristic write failed (" + status_text(result.Status()) + ")");
+                return false;
+            }
+            return true;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe("characteristic write", e));
+            return false;
+        }
     }
 
     bool rediscover_services() override {

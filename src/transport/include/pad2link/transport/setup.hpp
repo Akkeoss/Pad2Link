@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -54,6 +55,13 @@ InitResult initialize_ble(Transport& transport, std::uint8_t player_leds);
 
 // Pairing zone (0x1FA000, two 0x40-byte flash blocks). Read-only; nullopt if unanswered.
 [[nodiscard]] std::optional<std::vector<std::uint8_t>> read_pairing_info(Transport& transport);
+
+// `block_count` consecutive 0x40-byte flash blocks from `address` (read command 02/01, read-only);
+// stops at the first unanswered block (the result may be shorter), nullopt if none answered.
+// `progress` gets the number of blocks read so far.
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> read_flash(Transport& transport, std::uint32_t address,
+                                                                 std::size_t block_count,
+                                                                 const std::function<void(std::size_t)>& progress = {});
 
 // `block_count` consecutive 0x40-byte blocks of the pairing zone, from 0x1FA000. Read-only;
 // stops at the first unanswered block (the result may be shorter), nullopt if none answered.

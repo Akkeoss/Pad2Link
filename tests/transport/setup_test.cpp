@@ -225,6 +225,20 @@ TEST(Setup, ReadPairingZoneStopsAtTheFirstUnansweredBlock) {
     EXPECT_EQ((*zone)[0x40], 0x02);
 }
 
+TEST(Setup, ReadFlashReadsConsecutiveBlocksAndReportsProgress) {
+    FakeTransport t;
+    t.flash[0x175000] = flash_response("02 01 00 01 00 f8 00 00 40 00 00 00 00 50 17 00", "44 53 50 48");
+    t.flash[0x175040] = flash_response("02 01 00 01 00 f8 00 00 40 00 00 00 40 50 17 00", "aa");
+    std::size_t last = 0;
+    const auto data = transport::read_flash(t, 0x175000, 2, [&last](std::size_t blocks) { last = blocks; });
+    ASSERT_TRUE(data.has_value());
+    ASSERT_EQ(data->size(), 0x80u);
+    EXPECT_EQ((*data)[0], 0x44);  // "DSPH"
+    EXPECT_EQ((*data)[0x40], 0xAA);
+    EXPECT_EQ(last, 2u);
+    EXPECT_FALSE(transport::read_flash(t, 0x100000, 1).has_value());
+}
+
 TEST(Setup, ReadDeviceInfoParsesRealResponses) {
     FakeTransport t;
     load_real_controller(t);

@@ -2,6 +2,9 @@
 // prints the decoded input reports, their rate and jitter. watch --usb: plug events.
 // Windows only.
 #include "dump.hpp"
+
+#include <windows.h>
+#include <timeapi.h>
 #include "cli_util.hpp"
 #include "stop.hpp"
 
@@ -21,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -34,6 +38,7 @@
 #include "pad2link/protocol/pairing_zone.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
+#include "pad2link/protocol/safety.hpp"
 #include "pad2link/ble_win/ble_transport.hpp"
 #include "pad2link/protocol/advertisement.hpp"
 #include "pad2link/transport/setup.hpp"
@@ -1284,6 +1289,349 @@ int cmd_notify_ble(int argc, char** argv) {
             std::printf(" %02x", b);
         }
         std::printf("\n");
+    }
+    return 0;
+}
+
+// --- pad2link-cli headset-probe --ble -----------------------------------------------------
+// Research on the headset OUTPUT over Bluetooth: plays a plan of writes built by
+// tools/audio/headset_probe_plan.py (candidate formats, one tone frequency each) while recording
+// the headset microphone, which hears its own earpiece. tools/audio/headset_probe_analyze.py
+// then looks for each frequency. Writes only to the two candidate output characteristics.
+
+int cmd_headset_probe(int argc, char** argv) {
+    double scan_seconds = 120;
+    std::string plan_path, out_path = "headset-mic.opusraw";
+    bool audio_setup = false;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--audio-setup") {
+            audio_setup = true;
+        } else if (arg == "--plan" && i + 1 < argc) {
+            plan_path = argv[++i];
+        } else if (arg == "--out" && i + 1 < argc) {
+            out_path = argv[++i];
+        } else if (arg == "--scan" && i + 1 < argc) {
+            scan_seconds = std::atof(argv[++i]);
+        } else if (arg != "--ble") {
+            plan_path.clear();
+            break;
+        }
+    }
+    if (plan_path.empty()) {
+        std::fprintf(stderr, "Usage: pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--scan N]\n");
+        return 2;
+    }
+    const std::map<std::string, const char*, std::less<>> allowed = {{"2b06", proto::gatt::kHeadsetOutput},
+                                                                      {"7fdf", proto::gatt::kUnknownOutput}};
+    struct PlannedWrite {
+        long long ms;
+        const char* uuid;  // nullptr: a controller command (`command`, `sub`, `data` = payload)
+        std::vector<std::uint8_t> data;
+        std::uint8_t command = 0, sub = 0;
+    };
+    // Only the console's two audio-related commands may appear in a plan (C lines).
+    const auto plan_command_allowed = [](std::uint8_t command) { return command == 0x17 || command == 0x18; };
+    std::vector<PlannedWrite> writes;
+    std::vector<std::pair<long long, std::string>> variants;
+    long long end_ms = 0;
+    std::ifstream plan(plan_path);
+    if (!plan) {
+        std::fprintf(stderr, "error: cannot read %s\n", plan_path.c_str());
+        return 1;
+    }
+    for (std::string line; std::getline(plan, line);) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line.size() < 3 || line[0] == '#') {
+            continue;
+        }
+        const auto space = line.find(' ', 2);
+        const long long ms = std::atoll(line.c_str() + 2);
+        if (line[0] == 'V' && space != std::string::npos) {
+            variants.emplace_back(ms, line.substr(space + 1));
+        } else if (line[0] == 'E') {
+            end_ms = ms;
+        } else if (line[0] == 'C' && space != std::string::npos) {
+            // C <ms> <command hex> <subcommand hex> [<payload hex>]
+            unsigned command = 0x100, sub = 0x100;
+            std::string payload;
+            std::istringstream fields(line.substr(space + 1));
+            fields >> std::hex >> command >> sub >> payload;
+            if (command > 0xFF || sub > 0xFF || !plan_command_allowed(static_cast<std::uint8_t>(command))) {
+                std::fprintf(stderr, "error: plan command '%s' is not allowed\n", line.c_str());
+                return 1;
+            }
+            PlannedWrite w{ms, nullptr, {}, static_cast<std::uint8_t>(command), static_cast<std::uint8_t>(sub)};
+            for (std::size_t i = 0; i + 1 < payload.size(); i += 2) {
+                const int high = hex_value(payload[i]), low = hex_value(payload[i + 1]);
+                if (high < 0 || low < 0) {
+                    std::fprintf(stderr, "error: bad hex in the plan\n");
+                    return 1;
+                }
+                w.data.push_back(static_cast<std::uint8_t>((high << 4) | low));
+            }
+            writes.push_back(std::move(w));
+        } else if (line[0] == 'W' && space != std::string::npos) {
+            const auto second = line.find(' ', space + 1);
+            const auto name = line.substr(space + 1, second - space - 1);
+            const auto it = allowed.find(name);
+            if (it == allowed.end() || second == std::string::npos) {
+                std::fprintf(stderr, "error: plan writes to '%s', which is not an allowed characteristic\n", name.c_str());
+                return 1;
+            }
+            PlannedWrite w{ms, it->second, {}};
+            const std::string hex = line.substr(second + 1);
+            for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+                const int high = hex_value(hex[i]), low = hex_value(hex[i + 1]);
+                if (high < 0 || low < 0) {
+                    std::fprintf(stderr, "error: bad hex in the plan\n");
+                    return 1;
+                }
+                w.data.push_back(static_cast<std::uint8_t>((high << 4) | low));
+            }
+            writes.push_back(std::move(w));
+        }
+    }
+    std::printf("Plan         %zu variants, %zu writes, %.1f s\n", variants.size(), writes.size(), end_ms / 1000.0);
+    std::ofstream out(out_path, std::ios::binary);
+    if (!out) {
+        std::fprintf(stderr, "error: cannot create %s\n", out_path.c_str());
+        return 1;
+    }
+    // Fast link: no ThroughputOptimized request (15 ms), other links aligned on 15 ms.
+    auto listening = connect_for_listening(scan_seconds, true, false);
+    auto& ble = listening.ble;
+    if (!ble) {
+        return 1;
+    }
+
+    if (audio_setup) {
+        // The console's own audio-related traffic, with its own data (ndeadly's captures).
+        const std::array<std::uint8_t, 2> enable = {0x01, 0x00};
+        std::printf("Setup        01 00 -> ...d282: %s\n",
+                    ble->write_characteristic(proto::gatt::kSystemWrite, proto::ByteSpan(enable.data(), enable.size()), true)
+                        ? "ok"
+                        : ble->last_error().c_str());
+        const auto send = [&ble](const char* what, std::uint8_t cmd, std::uint8_t sub, std::vector<std::uint8_t> payload) {
+            const auto request =
+                proto::make_command(cmd, sub, proto::Transport::Bluetooth, proto::ByteSpan(payload.data(), payload.size()));
+            if (!request.ok() || !proto::check_host_command(request.view()).allowed()) {
+                std::printf("Setup        %-34s refused\n", what);
+                return;
+            }
+            const auto answer = ble->command(request.view(), transport::kDefaultCommandTimeoutMs);
+            std::printf("Setup        %-34s", what);
+            if (!answer) {
+                std::printf(" no answer\n");
+                return;
+            }
+            for (const auto b : *answer) {
+                std::printf(" %02x", b);
+            }
+            std::printf("\n");
+        };
+        send("18/01 (query)", 0x18, 0x01, {});
+        send("0C/01 feature info, bits 3 and 6", 0x0C, 0x01, {0x48, 0x00, 0x00, 0x00});
+        send("17/02 48000 Hz, 2, 240", 0x17, 0x02, {0x80, 0xBB, 0x00, 0x00, 0x02, 0xF0, 0x00});
+        send("18/03 07", 0x18, 0x03, {0x07});
+        std::fflush(stdout);
+    }
+
+    std::mutex mutex;
+    proto::MicAssembler assembler;
+    std::optional<Clock::time_point> plan_start;
+    std::size_t records = 0, packets = 0, reports = 0;
+    std::map<std::uint8_t, std::size_t> states;
+    const auto write_record = [&out](const std::uint8_t* data, std::size_t size) {
+        const std::uint8_t length[2] = {static_cast<std::uint8_t>(size & 0xFF), static_cast<std::uint8_t>(size >> 8)};
+        out.write(reinterpret_cast<const char*>(length), sizeof(length));
+        out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
+    };
+    if (!ble->listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00},
+                     [&](proto::ByteSpan bytes, Clock::time_point at) {
+                         std::lock_guard lock(mutex);
+                         ++reports;
+                         const auto parsed = proto::parse_pro_headset_report(bytes);
+                         if (!parsed) {
+                             return;
+                         }
+                         ++states[parsed->state.headset_state];
+                         const auto packet = assembler.feed(*parsed);
+                         if (!packet || !plan_start || at < *plan_start) {
+                             return;
+                         }
+                         // Timeline anchored on the plan start: one record per 20 ms.
+                         const double due = std::chrono::duration<double, std::milli>(at - *plan_start).count() / 20.0;
+                         while (due - static_cast<double>(records) > 1.5) {
+                             write_record(nullptr, 0);
+                             ++records;
+                         }
+                         write_record(packet->data(), packet->size());
+                         ++records;
+                         ++packets;
+                     })) {
+        std::fprintf(stderr, "error: %s\n", ble->last_error().c_str());
+        return 1;
+    }
+    std::printf("Probe        keep the earpiece against the microphone; Enter to stop\n");
+    std::fflush(stdout);
+    std::this_thread::sleep_for(500ms);
+    timeBeginPeriod(1);
+    const auto start = Clock::now();
+    {
+        std::lock_guard lock(mutex);
+        plan_start = start;
+    }
+    std::size_t ok = 0, failed = 0, next_variant = 0;
+    std::string first_error;
+    for (const auto& w : writes) {
+        if (stop_requested() || !ble->connected()) {
+            break;
+        }
+        std::this_thread::sleep_until(start + std::chrono::milliseconds(w.ms));
+        while (next_variant < variants.size() && variants[next_variant].first <= w.ms) {
+            std::printf("%7.1f s    %s\n", variants[next_variant].first / 1000.0, variants[next_variant].second.c_str());
+            std::fflush(stdout);
+            ++next_variant;
+        }
+        if (!w.uuid) {
+            const auto request = proto::make_command(w.command, w.sub, proto::Transport::Bluetooth,
+                                                     proto::ByteSpan(w.data.data(), w.data.size()));
+            if (!request.ok() || !proto::check_host_command(request.view()).allowed()) {
+                std::printf("           command %02X/%02X refused\n", w.command, w.sub);
+                continue;
+            }
+            const auto answer = ble->command(request.view(), 300);
+            std::printf("           command %02X/%02X ->", w.command, w.sub);
+            if (answer) {
+                for (const auto b : *answer) {
+                    std::printf(" %02x", b);
+                }
+            } else {
+                std::printf(" no answer");
+            }
+            std::printf("\n");
+            std::fflush(stdout);
+            continue;
+        }
+        if (ble->write_characteristic(w.uuid, proto::ByteSpan(w.data.data(), w.data.size()))) {
+            ++ok;
+        } else {
+            ++failed;
+            if (first_error.empty()) {
+                first_error = ble->last_error();
+            }
+        }
+    }
+    std::this_thread::sleep_until(start + std::chrono::milliseconds(end_ms));
+    timeEndPeriod(1);
+    ble->stop_listening();
+    std::lock_guard lock(mutex);
+    out.close();
+    std::printf("Writes       %zu accepted, %zu failed%s%s\n", ok, failed, first_error.empty() ? "" : ", first error: ",
+                first_error.c_str());
+    std::printf("Microphone   %zu reports, %zu Opus packets on the plan timeline (%zu records) -> %s\nStates      ",
+                reports, packets, records, out_path.c_str());
+    for (const auto& [state, count] : states) {
+        std::printf(" 0x%02X x%zu", state, count);
+    }
+    std::printf("\n");
+    if (const auto interval = ble->connection_interval_ms()) {
+        std::printf("Link         connection interval %.2f ms\n", *interval);
+    }
+    return 0;
+}
+
+// --- pad2link-cli flash-read --------------------------------------------------------------
+// Research: reads a range of the controller's flash (command 02/01, read-only) into a file, for
+// example the DSP firmware (0x175000-0x1F9FFF, unencrypted per ndeadly). Refuses the private
+// ranges: factory data (serial number) and pairing (keys).
+
+int cmd_flash_read(int argc, char** argv) {
+    bool usb = false, ble = false;
+    std::uint32_t start = 0, length = 0;
+    std::string out_path;
+    double scan_seconds = 120;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--usb") {
+            usb = true;
+        } else if (arg == "--ble") {
+            ble = true;
+        } else if (arg == "--start" && i + 1 < argc) {
+            start = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+        } else if (arg == "--length" && i + 1 < argc) {
+            length = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+        } else if (arg == "--out" && i + 1 < argc) {
+            out_path = argv[++i];
+        } else if (arg == "--scan" && i + 1 < argc) {
+            scan_seconds = std::atof(argv[++i]);
+        } else {
+            usb = ble = false;
+            break;
+        }
+    }
+    if (usb == ble || length == 0 || out_path.empty()) {
+        std::fprintf(stderr, "Usage: pad2link-cli flash-read --usb|--ble --start ADDR --length N --out FILE [--scan N]\n");
+        return 2;
+    }
+    const std::uint64_t end = std::uint64_t{start} + length;
+    const std::pair<std::uint32_t, std::uint32_t> privates[] = {{0x13000, 0x15000}, {0x1FA000, 0x1FB000}};
+    for (const auto& [from, to] : privates) {
+        if (start < to && end > from) {
+            std::fprintf(stderr, "error: 0x%06X-0x%06X is private (serial number or pairing keys): not read\n", from,
+                         to - 1);
+            return 1;
+        }
+    }
+    if (end > 0x200000) {
+        std::fprintf(stderr, "error: the flash is 2 MB (0x200000)\n");
+        return 1;
+    }
+    std::unique_ptr<transport::Transport> t;
+    std::string error;
+    if (usb) {
+        const auto controllers = usb_win::enumerate_controllers();
+        if (controllers.empty()) {
+            std::fprintf(stderr, "No Switch 2 Pro Controller found over USB (057E:2069).\n");
+            return 1;
+        }
+        auto u = usb_win::open_usb_transport(controllers.front(), error);
+        if (!u || !u->acquire_commands()) {
+            std::fprintf(stderr, "error: %s\n", u ? u->last_error().c_str() : error.c_str());
+            return 1;
+        }
+        t = std::move(u);
+    } else {
+        auto listening = connect_for_listening(scan_seconds, false, true, InitMode::None);
+        if (!listening.ble) {
+            return 1;
+        }
+        t = std::move(listening.ble);
+    }
+    const std::size_t blocks = (length + proto::flash::kBlockSize - 1) / proto::flash::kBlockSize;
+    std::printf("Reading      0x%06X-0x%06X (%zu blocks of 0x40)\n", start, static_cast<unsigned>(end - 1), blocks);
+    std::fflush(stdout);
+    const auto started = Clock::now();
+    const auto data = transport::read_flash(*t, start, blocks, [&](std::size_t done) {
+        if (done % 1024 == 0 || done == blocks) {
+            std::printf("             %zu / %zu blocks (%.0f s)\n", done, blocks,
+                        std::chrono::duration<double>(Clock::now() - started).count());
+            std::fflush(stdout);
+        }
+    });
+    if (!data) {
+        std::fprintf(stderr, "error: no block answered (%s)\n", t->last_error().c_str());
+        return 1;
+    }
+    std::ofstream out(out_path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(std::min<std::size_t>(data->size(), length)));
+    std::printf("Saved        %zu bytes -> %s%s\n", std::min<std::size_t>(data->size(), length), out_path.c_str(),
+                data->size() < length ? "  (stopped early: a block was not answered)" : "");
+    if (usb) {
+        t->release_commands();
     }
     return 0;
 }

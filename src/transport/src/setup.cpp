@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <algorithm>
+#include <functional>
 #include <array>
 
 #include "pad2link/protocol/command.hpp"
@@ -159,20 +160,27 @@ std::optional<std::vector<std::uint8_t>> read_pairing_info(Transport& transport)
     return zone;
 }
 
-std::optional<std::vector<std::uint8_t>> read_pairing_zone(Transport& transport, std::size_t block_count) {
-    std::vector<std::uint8_t> zone;
+std::optional<std::vector<std::uint8_t>> read_flash(Transport& transport, std::uint32_t address, std::size_t block_count,
+                                                     const std::function<void(std::size_t)>& progress) {
+    std::vector<std::uint8_t> data;
     std::vector<std::uint8_t> block;
     for (std::size_t i = 0; i < block_count; ++i) {
-        const auto address = proto::flash::kPairingInfo + static_cast<std::uint32_t>(i * proto::flash::kBlockSize);
-        if (!read_flash_block(transport, address, block)) {
+        if (!read_flash_block(transport, address + static_cast<std::uint32_t>(i * proto::flash::kBlockSize), block)) {
             break;
         }
-        zone.insert(zone.end(), block.begin(), block.end());
+        data.insert(data.end(), block.begin(), block.end());
+        if (progress) {
+            progress(i + 1);
+        }
     }
-    if (zone.empty()) {
+    if (data.empty()) {
         return std::nullopt;
     }
-    return zone;
+    return data;
+}
+
+std::optional<std::vector<std::uint8_t>> read_pairing_zone(Transport& transport, std::size_t block_count) {
+    return read_flash(transport, proto::flash::kPairingInfo, block_count);
 }
 
 PairingResult pair_with_host(Transport& transport, const proto::BdAddr& host, const proto::Key128& a1,
