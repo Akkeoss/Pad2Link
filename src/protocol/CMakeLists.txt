@@ -7,6 +7,7 @@ add_library(pad2link_protocol STATIC
     src/command.cpp
     src/commands.cpp
     src/pairing.cpp
+    src/headset_audio.cpp
     src/pairing_zone.cpp
     src/report.cpp
     src/rumble.cpp

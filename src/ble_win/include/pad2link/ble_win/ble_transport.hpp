@@ -109,6 +109,10 @@ struct GattTable {
 enum class InputChannel {
     Unified05,  // report 0x05, documented IMU (ab7de9be-...-7fd2)
     Pro09,      // report 0x09 (7492866c-...-c0f8), enabled with 85 00 on the report rate descriptor
+    // Report 0x09 with the headset audio inserted (7492866c-...-c0f9, firmware >= 2.0.0), set
+    // up like Pro09. Delivered without report ID and flagged `headset`: decode with
+    // protocol::parse_pro_headset_report.
+    ProHeadset09,
 };
 
 class BleTransport : public transport::Transport {

@@ -23,6 +23,9 @@ using Clock = std::chrono::steady_clock;
 struct InputReport {
     protocol::ByteSpan bytes;
     Clock::time_point received;
+    // Bluetooth headset report (report 0x09 with audio inserted, no report ID): not a USB-framed
+    // report, see protocol::parse_pro_headset_report.
+    bool headset = false;
 };
 
 // Called on the transport's reader thread: keep it short and never block.

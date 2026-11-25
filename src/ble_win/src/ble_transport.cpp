@@ -104,6 +104,8 @@ public:
                     input_unified_ = c;
                 } else if (uuid == parse_uuid(proto::gatt::kInputPro)) {
                     input_pro_ = c;
+                } else if (uuid == parse_uuid(proto::gatt::kInputProHeadset)) {
+                    input_pro_headset_ = c;
                 }
             }
             if (!command_ || !response_) {
@@ -335,15 +337,21 @@ private:
 
     // Subscribes to the characteristic of input_channel_. Caller holds input_mutex_.
     bool start_input() {
-        auto& input = input_channel_ == InputChannel::Unified05 ? input_unified_ : input_pro_;
+        auto& input = input_channel_ == InputChannel::Unified05 ? input_unified_
+                      : input_channel_ == InputChannel::Pro09   ? input_pro_
+                                                                : input_pro_headset_;
         if (!input) {
-            set_error("input report characteristic missing");
+            set_error(input_channel_ == InputChannel::ProHeadset09
+                          ? "headset report characteristic missing (firmware < 2.0.0?)"
+                          : "input report characteristic missing");
             return false;
         }
-        const std::uint8_t report_id =
-            input_channel_ == InputChannel::Unified05 ? proto::report_id::kUnified : proto::report_id::kPro;
+        // 0 = headset report, delivered as is.
+        const std::uint8_t report_id = input_channel_ == InputChannel::Unified05 ? proto::report_id::kUnified
+                                       : input_channel_ == InputChannel::Pro09   ? proto::report_id::kPro
+                                                                                 : 0;
         try {
-            if (input_channel_ == InputChannel::Pro09) {
+            if (input_channel_ != InputChannel::Unified05) {
                 enable_pro_report_rate(input);
             }
             // Each subscription carries its own report ID: a notification still in flight from
@@ -381,17 +389,21 @@ private:
         input_ = nullptr;
     }
 
+    // report_id 0: headset report, passed on without a report ID.
     void on_input(const GattValueChangedEventArgs& args, std::uint8_t report_id) {
         const auto received_at = transport::Clock::now();
         const auto value = args.CharacteristicValue();
-        std::vector<std::uint8_t> report(value.Length() + 1);
-        report[0] = report_id;  // USB framing for every consumer
+        const std::size_t prefix = report_id != 0 ? 1 : 0;
+        std::vector<std::uint8_t> report(value.Length() + prefix);
+        if (prefix != 0) {
+            report[0] = report_id;  // USB framing for every consumer
+        }
         if (value.Length() != 0) {
             winrt::Windows::Storage::Streams::DataReader::FromBuffer(value).ReadBytes(
-                winrt::array_view<std::uint8_t>(report.data() + 1, report.data() + report.size()));
+                winrt::array_view<std::uint8_t>(report.data() + prefix, report.data() + report.size()));
         }
         if (handler_) {
-            handler_(transport::InputReport{proto::ByteSpan(report.data(), report.size()), received_at});
+            handler_(transport::InputReport{proto::ByteSpan(report.data(), report.size()), received_at, report_id == 0});
         }
     }
 
@@ -406,6 +418,7 @@ private:
     Characteristic rumble_{nullptr};
     Characteristic input_unified_{nullptr};
     Characteristic input_pro_{nullptr};
+    Characteristic input_pro_headset_{nullptr};
     Characteristic input_{nullptr};  // the started one
 
     winrt::event_token status_token_{};
