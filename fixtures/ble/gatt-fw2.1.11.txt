@@ -1,0 +1,41 @@
+# pad2link-cli gatt --ble, Switch 2 Pro Controller, firmware 2.1.11 (DSP 0.2.3), 2026-11-25.
+# Characteristic handles are declaration handles (WinRT AttributeHandle); the value handle is +1
+# (ndeadly's bluetooth_interface.md lists value handles). Controller address removed.
+ATT MTU      512 bytes
+Service      0x0001 00c5af5d-1964-4e30-8f51-1956f96bd280
+  char       0x0002 00c5af5d-1964-4e30-8f51-1956f96bd281 [read]
+  char       0x0004 00c5af5d-1964-4e30-8f51-1956f96bd282 [write]
+  char       0x0006 00c5af5d-1964-4e30-8f51-1956f96bd283 [read]
+Service      0x0008 ab7de9be-89fe-49ad-828f-118f09df7fd0  <- controller service
+  char       0x0009 ab7de9be-89fe-49ad-828f-118f09df7fd2 [read notify]  <- input report 0x05
+    desc     0x000B 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x000C 679d5510-5a24-4dee-9557-95df80486ecb  <- report rate
+  char       0x000D 7492866c-ec3e-4619-8258-32755ffcc0f8 [read notify]  <- input report 0x09
+    desc     0x000F 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x0010 679d5510-5a24-4dee-9557-95df80486ecb  <- report rate
+  char       0x0011 cc483f51-9258-427d-a939-630c31f72b05 [write-no-response]  <- rumble
+  char       0x0013 649d4ac9-8eb7-4e6c-af44-1ea54fe5f005 [write-no-response]  <- commands
+  char       0x0015 3dacbc7e-6955-40b5-8eaf-6f9809e8b379 [write-no-response]  <- rumble + command
+  char       0x0017 4147423d-fdae-4df7-a4f7-d23e5df59f8d [write-no-response]  <- large command
+  char       0x0019 c765a961-d9d8-4d36-a20a-5315b111836a [notify]  <- command responses
+    desc     0x001B 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x001C b746df8c-f358-495b-9cd2-e3bbeda4f979
+  char       0x001D 506d9f7d-4278-4e95-a549-326ba77657e0 [notify]  <- extended responses
+    desc     0x001F 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x0020 b746df8c-f358-495b-9cd2-e3bbeda4f979
+  char       0x0021 d3bd69d2-841c-4241-ab15-f86f406d2a80 [notify]
+    desc     0x0023 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x0024 b746df8c-f358-495b-9cd2-e3bbeda4f979
+  char       0x0025 ab7de9be-89fe-49ad-828f-118f09df7fde [read notify]
+    desc     0x0027 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x0028 679d5510-5a24-4dee-9557-95df80486ecb  <- report rate
+  char       0x0029 ab7de9be-89fe-49ad-828f-118f09df7fdf [write-no-response]
+  char       0x002B cc483f51-9258-427d-a939-630c31f72b06 [write-no-response]  <- headset output? (fw >= 2.0.0)
+  char       0x002D 7492866c-ec3e-4619-8258-32755ffcc0f9 [read notify]  <- input 0x09 + microphone (fw >= 2.0.0)
+    desc     0x002F 00002902-0000-1000-8000-00805f9b34fb
+    desc     0x0030 679d5510-5a24-4dee-9557-95df80486ecb  <- report rate
+  char       0x0031 3dacbc7e-6955-40b5-8eaf-6f9809e8b380 [write-no-response]
+Service      0x0033 00001800-0000-1000-8000-00805f9b34fb
+  char       0x0034 00002a00-0000-1000-8000-00805f9b34fb [read]
+  char       0x0036 00002a01-0000-1000-8000-00805f9b34fb [read]
+Service      0x0038 00001801-0000-1000-8000-00805f9b34fb

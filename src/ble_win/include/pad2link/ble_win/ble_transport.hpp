@@ -79,6 +79,33 @@ bool scan_all_advertisements(std::chrono::milliseconds duration,
                              const std::function<void(const FoundController&)>& on_advertisement, std::string& error,
                              const std::function<bool()>& cancelled = {});
 
+struct GattDescriptorInfo {
+    std::string uuid;
+    std::uint16_t handle = 0;
+};
+
+struct GattCharacteristicInfo {
+    std::string uuid;
+    std::uint16_t handle = 0;
+    std::string properties;  // "read notify write-no-response..."
+    std::vector<GattDescriptorInfo> descriptors;
+};
+
+struct GattServiceInfo {
+    std::string uuid;
+    std::uint16_t handle = 0;
+    std::vector<GattCharacteristicInfo> characteristics;
+};
+
+struct GattTable {
+    std::vector<GattServiceInfo> services;
+    std::uint16_t max_pdu_size = 0;  // negotiated ATT MTU
+};
+
+// Diagnostics: connects without pairing and lists every service, characteristic and descriptor.
+// Nothing is read, written or subscribed.
+[[nodiscard]] std::optional<GattTable> list_gatt_table(std::uint64_t address, std::string& error);
+
 enum class InputChannel {
     Unified05,  // report 0x05, documented IMU (ab7de9be-...-7fd2)
     Pro09,      // report 0x09 (7492866c-...-c0f8), enabled with 85 00 on the report rate descriptor

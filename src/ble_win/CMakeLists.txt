@@ -4,6 +4,7 @@ find_package(cppwinrt CONFIG REQUIRED)
 
 add_library(pad2link_ble_win STATIC
     src/ble_transport.cpp
+    src/gatt_table.cpp
     src/links.cpp
     src/scanner.cpp
 )

@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "pad2link/protocol/calibration.hpp"
@@ -824,6 +825,75 @@ int cmd_scan_ble(int argc, char** argv) {
     if (!ok) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
+    }
+    return 0;
+}
+
+int cmd_gatt_ble(int argc, char** argv) {
+    double scan_seconds = 120;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--scan" && i + 1 < argc) {
+            scan_seconds = std::atof(argv[++i]);
+        } else if (arg != "--ble") {
+            std::fprintf(stderr, "Usage: pad2link-cli gatt --ble [--scan N]\n");
+            return 2;
+        }
+    }
+    std::string error;
+    const auto adapter = ble_win::default_adapter(error);
+    if (!adapter) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    install_stop_requests();
+    std::printf("Scanning     up to %.0f s (Enter to cancel): press a button (paired with this PC) or SYNC\n",
+                scan_seconds);
+    std::fflush(stdout);
+    const auto found = ble_win::scan_for_controller(std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)),
+                                                    adapter->address, error, [] { return stop_requested(); });
+    if (!found) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Controller   %s, RSSI %d dBm\n", format_address(found->address).c_str(), found->rssi_dbm);
+    const auto table = ble_win::list_gatt_table(found->address, error);
+    if (!table) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    const std::pair<const char*, const char*> known[] = {
+        {proto::gatt::kService, "controller service"},
+        {proto::gatt::kInputUnified, "input report 0x05"},
+        {proto::gatt::kInputPro, "input report 0x09"},
+        {proto::gatt::kInputProHeadset, "input 0x09 + microphone (fw >= 2.0.0)"},
+        {proto::gatt::kRumbleOutput, "rumble"},
+        {proto::gatt::kHeadsetOutput, "headset output? (fw >= 2.0.0)"},
+        {proto::gatt::kCommandWrite, "commands"},
+        {proto::gatt::kRumbleAndCommand, "rumble + command"},
+        {proto::gatt::kLargeCommand, "large command"},
+        {proto::gatt::kCommandResponse, "command responses"},
+        {proto::gatt::kExtendedResponse, "extended responses"},
+        {proto::gatt::kReportRateDescriptor, "report rate"},
+    };
+    const auto name = [&known](const std::string& uuid) -> std::string {
+        for (const auto& [k, v] : known) {
+            if (uuid == k) {
+                return std::string("  <- ") + v;
+            }
+        }
+        return {};
+    };
+    std::printf("ATT MTU      %u bytes\n", table->max_pdu_size);
+    for (const auto& s : table->services) {
+        std::printf("Service      0x%04X %s%s\n", s.handle, s.uuid.c_str(), name(s.uuid).c_str());
+        for (const auto& c : s.characteristics) {
+            std::printf("  char       0x%04X (value 0x%04X) %s [%s]%s\n", c.handle, c.handle + 1, c.uuid.c_str(),
+                        c.properties.c_str(), name(c.uuid).c_str());
+            for (const auto& d : c.descriptors) {
+                std::printf("    desc     0x%04X %s%s\n", d.handle, d.uuid.c_str(), name(d.uuid).c_str());
+            }
+        }
     }
     return 0;
 }
