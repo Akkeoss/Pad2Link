@@ -36,7 +36,7 @@ std::optional<AdapterInfo> default_adapter(std::string& error) {
 }
 
 std::optional<FoundController> scan_for_controller(std::chrono::milliseconds timeout, std::uint64_t host_address,
-                                                   std::string& error) {
+                                                   std::string& error, const std::function<bool()>& cancelled) {
     ensure_apartment();
     std::mutex mutex;
     std::condition_variable found_signal;
@@ -67,6 +67,7 @@ std::optional<FoundController> scan_for_controller(std::chrono::milliseconds tim
         });
         watcher.Start();
         bool aborted = false;
+        bool stopped = false;
         {
             std::unique_lock lock(mutex);
             const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -76,12 +77,20 @@ std::optional<FoundController> scan_for_controller(std::chrono::milliseconds tim
                     aborted = true;
                     break;
                 }
+                if (cancelled && cancelled()) {
+                    stopped = true;
+                    break;
+                }
             }
         }
         watcher.Stop();
         watcher.Received(token);
         if (aborted) {
             error = "Bluetooth scan aborted: is Bluetooth turned on?";
+            return std::nullopt;
+        }
+        if (stopped && !found) {
+            error = "scan cancelled";
             return std::nullopt;
         }
     } catch (const winrt::hresult_error& e) {
@@ -97,7 +106,8 @@ std::optional<FoundController> scan_for_controller(std::chrono::milliseconds tim
 }
 
 bool scan_all_advertisements(std::chrono::milliseconds duration,
-                             const std::function<void(const FoundController&)>& on_advertisement, std::string& error) {
+                             const std::function<void(const FoundController&)>& on_advertisement, std::string& error,
+                             const std::function<bool()>& cancelled) {
     ensure_apartment();
     try {
         BluetoothLEAdvertisementWatcher watcher;
@@ -115,7 +125,7 @@ bool scan_all_advertisements(std::chrono::milliseconds duration,
         });
         watcher.Start();
         const auto deadline = std::chrono::steady_clock::now() + duration;
-        while (std::chrono::steady_clock::now() < deadline) {
+        while (std::chrono::steady_clock::now() < deadline && !(cancelled && cancelled())) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             if (watcher.Status() == BluetoothLEAdvertisementWatcherStatus::Aborted) {
                 error = "Bluetooth scan aborted: is Bluetooth turned on?";

@@ -64,13 +64,16 @@ struct FoundController {
 // Waits for a Switch 2 Pro Controller advertisement: a discovery advertisement (SYNC button),
 // or a reconnection to `host_address` (ignored when 0). Reconnections to another host (a
 // console) are skipped. Returns nullopt on timeout or error (`error` says which).
+// `cancelled`, polled a few times per second, ends the scan early (e.g. Enter in the CLI).
 [[nodiscard]] std::optional<FoundController> scan_for_controller(std::chrono::milliseconds timeout,
-                                                                 std::uint64_t host_address, std::string& error);
+                                                                 std::uint64_t host_address, std::string& error,
+                                                                 const std::function<bool()>& cancelled = {});
 
 // Diagnostics: reports every Nintendo advertisement seen for `duration`, unfiltered (any product,
 // any host). The callback runs on a WinRT thread.
 bool scan_all_advertisements(std::chrono::milliseconds duration,
-                             const std::function<void(const FoundController&)>& on_advertisement, std::string& error);
+                             const std::function<void(const FoundController&)>& on_advertisement, std::string& error,
+                             const std::function<bool()>& cancelled = {});
 
 enum class InputChannel {
     Unified05,  // report 0x05, documented IMU (ab7de9be-...-7fd2)

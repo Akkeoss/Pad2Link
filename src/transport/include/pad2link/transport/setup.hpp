@@ -55,6 +55,11 @@ InitResult initialize_ble(Transport& transport, std::uint8_t player_leds);
 // Pairing zone (0x1FA000, two 0x40-byte flash blocks). Read-only; nullopt if unanswered.
 [[nodiscard]] std::optional<std::vector<std::uint8_t>> read_pairing_info(Transport& transport);
 
+// `block_count` consecutive 0x40-byte blocks of the pairing zone, from 0x1FA000. Read-only;
+// stops at the first unanswered block (the result may be shorter), nullopt if none answered.
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> read_pairing_zone(Transport& transport,
+                                                                        std::size_t block_count);
+
 struct PairingResult {
     bool addresses = false;   // 15/01 answered
     bool keys = false;        // 15/04 answered

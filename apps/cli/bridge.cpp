@@ -122,9 +122,11 @@ int cmd_bridge_ble(int argc, char** argv) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
     }
-    say("scanning: press any button on a paired controller, or its SYNC button");
+    install_stop_requests();
+    say("scanning (Enter to cancel): press any button on a paired controller, or its SYNC button");
     const auto found = ble_win::scan_for_controller(
-        std::chrono::milliseconds(static_cast<long long>(options.scan_seconds * 1000)), adapter->address, error);
+        std::chrono::milliseconds(static_cast<long long>(options.scan_seconds * 1000)), adapter->address, error,
+        [] { return stop_requested(); });
     if (!found) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -179,7 +181,6 @@ int cmd_bridge_ble(int argc, char** argv) {
         });
     }
 
-    install_stop_requests();
     say("bridge running (Enter to stop)");
     auto next_status = Clock::now() + std::chrono::seconds(2);
     std::size_t last_reports = 0;

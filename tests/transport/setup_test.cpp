@@ -215,6 +215,16 @@ TEST(Setup, ReadPairingInfoReadsTwoBlocks) {
     EXPECT_FALSE(transport::read_pairing_info(*std::make_unique<FakeTransport>()).has_value());
 }
 
+TEST(Setup, ReadPairingZoneStopsAtTheFirstUnansweredBlock) {
+    FakeTransport t;
+    t.flash[0x1FA000] = flash_response("02 01 00 01 00 f8 00 00 40 00 00 00 00 a0 1f 00", "01");
+    t.flash[0x1FA040] = flash_response("02 01 00 01 00 f8 00 00 40 00 00 00 40 a0 1f 00", "02");
+    const auto zone = transport::read_pairing_zone(t, 8);
+    ASSERT_TRUE(zone.has_value());
+    EXPECT_EQ(zone->size(), 0x80u);  // the third block is not answered
+    EXPECT_EQ((*zone)[0x40], 0x02);
+}
+
 TEST(Setup, ReadDeviceInfoParsesRealResponses) {
     FakeTransport t;
     load_real_controller(t);

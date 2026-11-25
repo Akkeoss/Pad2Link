@@ -28,6 +28,7 @@
 #include "pad2link/protocol/calibration.hpp"
 #include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/pairing_zone.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
 #include "pad2link/ble_win/ble_transport.hpp"
@@ -109,30 +110,6 @@ std::string narrow(const std::wstring& text) {
         out.push_back(c < 0x80 ? static_cast<char>(c) : '?');
     }
     return out;
-}
-
-std::string version_text(const proto::Version& v) {
-    char text[16];
-    std::snprintf(text, sizeof(text), "%u.%u.%u", v.major, v.minor, v.micro);
-    return text;
-}
-
-std::string masked_serial(const proto::SerialNumber& serial, bool show) {
-    std::string text(serial.data());
-    if (!show && text.size() > 4) {
-        std::fill(text.begin(), text.end() - 4, '*');
-    }
-    return text;
-}
-
-const char* controller_type_name(std::uint8_t type) {
-    switch (static_cast<proto::ControllerType>(type)) {
-        case proto::ControllerType::JoyConLeft: return "Joy-Con (L)";
-        case proto::ControllerType::JoyConRight: return "Joy-Con (R)";
-        case proto::ControllerType::Pro: return "Pro Controller";
-        case proto::ControllerType::GameCube: return "GameCube controller";
-    }
-    return "unknown type";
 }
 
 void print_device_info(const transport::DeviceInfo& info, bool show_serial) {
@@ -573,11 +550,12 @@ int cmd_dump_ble(int argc, char** argv) {
     }
     std::printf("Adapter      %s%s\n", format_address(adapter->address).c_str(),
                 adapter->low_energy ? "" : "  (no Bluetooth LE support!)");
-    std::printf("Scanning     up to %.0f s: unplug the USB cable, then press any button if the controller is\n"
-                "             paired with this PC (pair --ble), or the SYNC button on the top otherwise\n",
+    install_stop_requests();
+    std::printf("Scanning     up to %.0f s (Enter to cancel): unplug the USB cable, then press any button if the\n"
+                "             controller is paired with this PC (pair --ble), or the SYNC button on the top otherwise\n",
                 options->scan_seconds);
     const auto found = ble_win::scan_for_controller(
-        std::chrono::milliseconds(static_cast<long long>(options->scan_seconds * 1000)), adapter->address, error);
+        std::chrono::milliseconds(static_cast<long long>(options->scan_seconds * 1000)), adapter->address, error, [] { return stop_requested(); });
     if (!found) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -695,9 +673,11 @@ int cmd_pair_ble(int argc, char** argv) {
         return 1;
     }
     std::printf("Adapter      %s (this PC, the host to pair)\n", format_address(adapter->address).c_str());
-    std::printf("Scanning     up to %.0f s: press the SYNC button on the top of the controller\n", scan_seconds);
+    install_stop_requests();
+    std::printf("Scanning     up to %.0f s (Enter to cancel): press the SYNC button on the top of the controller\n",
+                scan_seconds);
     const auto found = ble_win::scan_for_controller(
-        std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)), adapter->address, error);
+        std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)), adapter->address, error, [] { return stop_requested(); });
     if (!found) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -717,6 +697,11 @@ int cmd_pair_ble(int argc, char** argv) {
     }
     std::printf("Pairing zone 0x%06X before:\n", proto::flash::kPairingInfo);
     print_hexdump(*before, nullptr);
+    if (const auto hosts = proto::parse_pairing_zone(*before);
+        hosts && hosts->host_count != 0 && !hosts->knows(proto::from_u64(adapter->address))) {
+        std::printf("Warning      the controller keeps one host: pairing replaces %s, which will have to pair it again\n",
+                    format_address(proto::to_u64(hosts->hosts[0].address)).c_str());
+    }
     if (dry_run) {
         std::printf("Dry run      nothing written\n");
         return 0;
@@ -788,7 +773,7 @@ int cmd_scan_ble(int argc, char** argv) {
         return 1;
     }
     std::printf("This PC      %s\n", format_address(adapter->address).c_str());
-    std::printf("Listening    %.0f s for Nintendo advertisements (press buttons, SYNC...)\n", seconds);
+    std::printf("Listening    %.0f s for Nintendo advertisements (press buttons, SYNC...; Enter to stop)\n", seconds);
     std::fflush(stdout);
     std::mutex mutex;
     std::map<std::string, std::size_t> seen;  // one line per distinct advertisement kind
@@ -813,12 +798,196 @@ int cmd_scan_ble(int argc, char** argv) {
                 std::fflush(stdout);
             }
         },
-        error);
+        error, [] { return stop_requested(); });
     std::printf("Seen         %zu distinct advertisement kind(s)\n", seen.size());
     if (!ok) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
     }
+    return 0;
+}
+
+// --- pad2link-cli info -----------------------------------------------------------------
+
+namespace {
+
+// Waits up to `timeout` for a decoded report with `report_id` newer than `after`.
+std::optional<proto::InputState> wait_report(Monitor& monitor, std::uint8_t report_id, std::size_t after,
+                                             std::chrono::milliseconds timeout) {
+    const auto end = Clock::now() + timeout;
+    while (Clock::now() < end) {
+        {
+            std::lock_guard lock(monitor.mutex);
+            if (monitor.count > after && monitor.latest && monitor.latest->report_id == report_id) {
+                return monitor.latest;
+            }
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    return std::nullopt;
+}
+
+const char* headset_text(std::uint8_t state) {
+    return proto::headset_has_microphone(state) ? "headset with microphone"
+           : proto::headset_connected(state)    ? "headphones"
+                                                : "none";
+}
+
+void print_pairing_zone(const std::vector<std::uint8_t>& zone, std::uint64_t this_pc, bool raw) {
+    if (const auto parsed = proto::parse_pairing_zone(zone)) {
+        if (parsed->host_count == 0) {
+            std::printf("Paired hosts none\n");
+        }
+        for (std::size_t h = 0; h < parsed->host_count; ++h) {
+            const auto& host = parsed->hosts[h];
+            const std::uint64_t address = proto::to_u64(host.address);
+            std::printf("%s %s%s%s\n", h == 0 ? "Paired hosts" : "            ", format_address(address).c_str(),
+                        host.address_count > 1 ? " (+ secondary address, console)" : "",
+                        address == this_pc ? " (this PC)" : "");
+        }
+        if (this_pc != 0 && !parsed->knows(proto::from_u64(this_pc))) {
+            std::printf("             this PC is not paired: connect with SYNC, or `pair --ble` (replaces the host above)\n");
+        }
+    } else {
+        std::printf("Paired hosts unreadable (zone truncated, %zu bytes)\n", zone.size());
+    }
+    if (raw) {
+        std::printf("Pairing zone 0x%06X, %zu bytes:\n", proto::flash::kPairingInfo, zone.size());
+        for (std::size_t line = 0; line < zone.size(); line += 16) {
+            std::printf("  %04zX ", line);
+            for (std::size_t i = line; i < std::min(line + 16, zone.size()); ++i) {
+                std::printf(" %02x", zone[i]);
+            }
+            std::printf("\n");
+        }
+    }
+}
+
+void print_info(transport::Transport& t, Monitor& monitor, const transport::DeviceInfo& info, bool show_serial,
+                bool raw_pairing, std::uint64_t this_pc) {
+    if (info.firmware) {
+        const auto& f = *info.firmware;
+        std::printf("Type         %s\n", controller_type_name(f.controller_type));
+        std::printf("Firmware     %s%s%s, Bluetooth patch %s\n", version_text(f.firmware).c_str(),
+                    f.dsp ? ", DSP " : "", f.dsp ? version_text(*f.dsp).c_str() : "",
+                    version_text(f.bluetooth_patch).c_str());
+        std::printf("Audio (BLE)  %s\n", f.supports_bluetooth_headset() ? "supported by this firmware (>= 2.0.0)"
+                                                                         : "not supported (firmware < 2.0.0)");
+    }
+    if (info.serial) {
+        std::printf("Serial       %s%s\n", masked_serial(*info.serial, show_serial).c_str(),
+                    show_serial ? "" : "  (--show-serial to show it)");
+    }
+    const std::size_t before = monitor.reports();
+    if (const auto pro = wait_report(monitor, proto::report_id::kPro, before, 1500ms)) {
+        if (pro->power) {
+            std::printf("Battery      level %u/9%s%s\n", pro->power->battery_level,
+                        pro->power->charging ? ", charging" : "", pro->power->external_power ? ", external power" : "");
+        }
+        std::printf("Headset      %s (state 0x%02X)\n", headset_text(pro->headset_state), pro->headset_state);
+    }
+    if (t.switch_input_report(proto::report_id::kUnified)) {
+        const std::size_t now = monitor.reports();
+        if (const auto unified = wait_report(monitor, proto::report_id::kUnified, now, 1500ms)) {
+            if (unified->battery_mv) {
+                std::printf("Voltage      %u mV\n", *unified->battery_mv);
+            }
+        }
+        (void)t.switch_input_report(proto::report_id::kPro);  // back to the DirectInput report
+    }
+    std::printf("Calibration  left stick %s, right stick %s, gyro bias %s, accel bias %s\n",
+                info.left_stick ? (info.left_stick_user ? "user" : "factory") : "none",
+                info.right_stick ? (info.right_stick_user ? "user" : "factory") : "none",
+                info.gyro_bias ? "yes" : "no", info.accel_bias ? "yes" : "no");
+    if (const auto zone = transport::read_pairing_zone(t, 8)) {
+        print_pairing_zone(*zone, this_pc, raw_pairing);
+    } else {
+        std::printf("Paired hosts unreadable (%s)\n", t.last_error().c_str());
+    }
+}
+
+}  // namespace
+
+int cmd_info(int argc, char** argv) {
+    bool usb = false, ble = false, show_serial = false, raw_pairing = false;
+    double scan_seconds = 120;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--usb") {
+            usb = true;
+        } else if (arg == "--ble") {
+            ble = true;
+        } else if (arg == "--show-serial") {
+            show_serial = true;
+        } else if (arg == "--raw-pairing") {
+            raw_pairing = true;
+        } else if (arg == "--scan" && i + 1 < argc) {
+            scan_seconds = std::atof(argv[++i]);
+        } else {
+            usb = ble = false;
+            break;
+        }
+    }
+    if (usb == ble) {
+        std::fprintf(stderr, "Usage: pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N]\n");
+        return 2;
+    }
+    std::string error;
+    std::uint64_t this_pc = 0;
+    if (const auto adapter = ble_win::default_adapter(error)) {
+        this_pc = adapter->address;
+    }
+    Monitor monitor;
+    const auto on_report = [&monitor](const transport::InputReport& report) { monitor.on_report(report); };
+    if (usb) {
+        const auto controllers = usb_win::enumerate_controllers();
+        if (controllers.empty()) {
+            std::fprintf(stderr, "No Switch 2 Pro Controller found over USB (057E:2069).\n");
+            return 1;
+        }
+        auto t = usb_win::open_usb_transport(controllers.front(), error);
+        if (!t) {
+            std::fprintf(stderr, "error: %s\n", error.c_str());
+            return 1;
+        }
+        std::printf("Connection   USB, %s\n", narrow(controllers.front().device_instance).c_str());
+        if (!t->acquire_commands()) {
+            std::fprintf(stderr, "error: %s\n", t->last_error().c_str());
+            return 1;
+        }
+        const auto info = transport::read_device_info(*t);
+        (void)transport::initialize_usb(*t, proto::kPlayerLedPatterns[0]);
+        t->start(on_report);
+        print_info(*t, monitor, info, show_serial, raw_pairing, this_pc);
+        t->stop();
+        t->release_commands();
+        return 0;
+    }
+    std::printf("This PC      %s\n", format_address(this_pc).c_str());
+    install_stop_requests();
+    std::printf("Scanning     up to %.0f s (Enter to cancel): press a button (paired) or SYNC\n", scan_seconds);
+    std::fflush(stdout);
+    const auto found = ble_win::scan_for_controller(
+        std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)), this_pc, error, [] { return stop_requested(); });
+    if (!found) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    auto t = ble_win::connect_ble_transport(found->address, ble_win::InputChannel::Pro09, error);
+    if (!t) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Connection   Bluetooth, %s, RSSI %d dBm\n", format_address(found->address).c_str(), found->rssi_dbm);
+    const auto info = transport::read_device_info(*t);
+    (void)transport::initialize_ble(*t, proto::kPlayerLedPatterns[0]);
+    t->request_low_latency();
+    t->start(on_report);
+    print_info(*t, monitor, info, show_serial, raw_pairing, this_pc);
+    if (const auto interval = t->connection_interval_ms()) {
+        std::printf("Link         connection interval %.2f ms\n", *interval);
+    }
+    t->stop();
     return 0;
 }
 

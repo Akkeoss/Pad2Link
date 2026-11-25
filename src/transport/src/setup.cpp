@@ -159,6 +159,22 @@ std::optional<std::vector<std::uint8_t>> read_pairing_info(Transport& transport)
     return zone;
 }
 
+std::optional<std::vector<std::uint8_t>> read_pairing_zone(Transport& transport, std::size_t block_count) {
+    std::vector<std::uint8_t> zone;
+    std::vector<std::uint8_t> block;
+    for (std::size_t i = 0; i < block_count; ++i) {
+        const auto address = proto::flash::kPairingInfo + static_cast<std::uint32_t>(i * proto::flash::kBlockSize);
+        if (!read_flash_block(transport, address, block)) {
+            break;
+        }
+        zone.insert(zone.end(), block.begin(), block.end());
+    }
+    if (zone.empty()) {
+        return std::nullopt;
+    }
+    return zone;
+}
+
 PairingResult pair_with_host(Transport& transport, const proto::BdAddr& host, const proto::Key128& a1,
                              const proto::Key128& a2) {
     PairingResult result;
