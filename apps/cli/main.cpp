@@ -23,6 +23,7 @@
 
 #include "bridge.hpp"
 #include "dump.hpp"
+#include "hci.hpp"
 #endif
 
 namespace proto = pad2link::protocol;
@@ -43,9 +44,11 @@ int usage() {
         "  pad2link-cli dump --ble [--scan N] [--seconds N] [--report 05|09] [--player 1-8] [--rumble]\n"
         "  pad2link-cli pair --ble [--scan N] [--dry-run]\n"
         "  pad2link-cli links --ble\n"
+        "  pad2link-cli hci --probe|--sizes   (read-only, elevated prompt)\n"
         "  pad2link-cli scan --ble [--seconds N]\n"
         "  pad2link-cli gatt --ble [--scan N]\n"
-        "  pad2link-cli mic --ble [--seconds N] [--out FILE] [--scan N]\n"
+        "  pad2link-cli mic --ble [--seconds N] [--out FILE] [--rate 85|none|XXXX] [--align-others] [--no-low-latency] [--scan N]\n"
+        "  pad2link-cli notify --ble <characteristic uuid> [--seconds N] [--rate 85|none|XXXX] [--scan N]\n"
         "  pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N] [--any-host]\n"
         "  pad2link-cli bridge --ble [--scan N] [--seconds N] [--report 05|09] [--align-others] [--raw-y] [--trace] [--no-attach]\n"
         "  pad2link-cli watch --usb [--seconds N]\n"
@@ -226,11 +229,17 @@ int main(int argc, char** argv) {
     if (command == "scan" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_scan_ble(argc, argv);
     }
+    if (command == "notify" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_notify_ble(argc, argv);
+    }
     if (command == "mic" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_mic_ble(argc, argv);
     }
     if (command == "gatt" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_gatt_ble(argc, argv);
+    }
+    if (command == "hci") {
+        return pad2link::cli::cmd_hci(argc, argv);
     }
     if (command == "links" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_links_ble(argc, argv);

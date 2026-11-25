@@ -47,6 +47,7 @@ public:
 
     ~WinRtBleTransport() override {
         stop();
+        stop_listening();
         try {
             if (response_) {
                 response_.ValueChanged(response_token_);
@@ -91,6 +92,7 @@ public:
                 return false;
             }
             for (const auto& c : characteristics.Characteristics()) {
+                all_characteristics_.push_back(c);
                 const auto uuid = c.Uuid();
                 if (uuid == parse_uuid(proto::gatt::kCommandWrite)) {
                     command_ = c;
@@ -254,6 +256,63 @@ public:
         }
     }
 
+    bool listen(std::string_view uuid, std::optional<std::array<std::uint8_t, 2>> report_rate,
+                RawHandler handler) override {
+        std::lock_guard lock(listen_mutex_);
+        stop_listening_locked();
+        const auto wanted = parse_uuid(uuid);
+        const auto found = std::find_if(all_characteristics_.begin(), all_characteristics_.end(),
+                                        [&wanted](const Characteristic& c) { return c.Uuid() == wanted; });
+        if (found == all_characteristics_.end()) {
+            set_error("characteristic not found in the controller service");
+            return false;
+        }
+        try {
+            if (report_rate) {
+                const auto descriptors =
+                    found->GetDescriptorsForUuidAsync(parse_uuid(proto::gatt::kReportRateDescriptor),
+                                                      BluetoothCacheMode::Uncached)
+                        .get();
+                if (descriptors.Status() != GattCommunicationStatus::Success || descriptors.Descriptors().Size() == 0) {
+                    set_error("no report rate descriptor on this characteristic");
+                    return false;
+                }
+                const auto status = descriptors.Descriptors()
+                                        .GetAt(0)
+                                        .WriteValueWithResultAsync(to_buffer(report_rate->data(), report_rate->size()))
+                                        .get();
+                if (status.Status() != GattCommunicationStatus::Success) {
+                    set_error("report rate write failed (" + status_text(status.Status()) + ")");
+                    return false;
+                }
+            }
+            listen_handler_ = std::move(handler);
+            listen_token_ = found->ValueChanged([this](const Characteristic&, const GattValueChangedEventArgs& args) {
+                const auto received_at = transport::Clock::now();
+                const auto bytes = to_bytes(args.CharacteristicValue());
+                if (listen_handler_) {
+                    listen_handler_(proto::ByteSpan(bytes.data(), bytes.size()), received_at);
+                }
+            });
+            std::string error;
+            if (!enable_notifications(*found, error)) {
+                found->ValueChanged(listen_token_);
+                set_error(error);
+                return false;
+            }
+            listening_ = *found;
+            return true;
+        } catch (const winrt::hresult_error& e) {
+            set_error(describe("cannot listen to the characteristic", e));
+            return false;
+        }
+    }
+
+    void stop_listening() override {
+        std::lock_guard lock(listen_mutex_);
+        stop_listening_locked();
+    }
+
 private:
     static std::string status_text(GattCommunicationStatus status) {
         switch (status) {
@@ -373,6 +432,22 @@ private:
         }
     }
 
+    // Caller holds listen_mutex_.
+    void stop_listening_locked() {
+        if (!listening_) {
+            return;
+        }
+        try {
+            listening_.ValueChanged(listen_token_);
+            listening_.WriteClientCharacteristicConfigurationDescriptorAsync(
+                          GattClientCharacteristicConfigurationDescriptorValue::None)
+                .get();
+        } catch (const winrt::hresult_error&) {
+            // Disconnected: nothing to switch off.
+        }
+        listening_ = nullptr;
+    }
+
     // Caller holds input_mutex_.
     void stop_input() {
         if (!input_) {
@@ -419,6 +494,12 @@ private:
     Characteristic input_unified_{nullptr};
     Characteristic input_pro_{nullptr};
     Characteristic input_pro_headset_{nullptr};
+    std::vector<Characteristic> all_characteristics_;
+
+    std::mutex listen_mutex_;
+    Characteristic listening_{nullptr};
+    winrt::event_token listen_token_{};
+    RawHandler listen_handler_;
     Characteristic input_{nullptr};  // the started one
 
     winrt::event_token status_token_{};

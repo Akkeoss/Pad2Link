@@ -4,6 +4,7 @@
 // does. No Windows/WinRT header leaks from this file.
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "pad2link/protocol/advertisement.hpp"
@@ -122,6 +124,15 @@ public:
     virtual bool request_low_latency() = 0;
     // Current connection interval in milliseconds, if Windows exposes it.
     [[nodiscard]] virtual std::optional<double> connection_interval_ms() = 0;
+
+    // Diagnostics: subscribes to any notifying characteristic of the controller service (one at
+    // a time, besides the input channel). `report_rate`, when set, is first written to its
+    // "report rate" descriptor (679d5510-...), as the console does with 85 00 for report 0x09.
+    // `handler` gets the raw notification and its arrival time, on a WinRT thread.
+    using RawHandler = std::function<void(protocol::ByteSpan, transport::Clock::time_point)>;
+    virtual bool listen(std::string_view uuid, std::optional<std::array<std::uint8_t, 2>> report_rate,
+                        RawHandler handler) = 0;
+    virtual void stop_listening() = 0;
 };
 
 // Connects to the controller and enables its command channel. Input reports start with

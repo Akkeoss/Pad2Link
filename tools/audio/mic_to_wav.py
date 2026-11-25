@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Decode a microphone recording of `pad2link-cli mic --ble` into a WAV file.
 
-    python3 tools/audio/mic_to_wav.py build/mic.opusraw [build/mic.wav]
+    python3 tools/audio/mic_to_wav.py [--no-conceal] build/mic.opusraw [build/mic.wav]
 
 Input: one 2-byte little-endian length, then one Opus packet, repeated (48 kHz, mono, 20 ms).
+A zero length marks a packet the controller skipped: 20 ms of Opus packet loss concealment,
+or nothing with --no-conceal.
 Uses the system libopus through ctypes (Ubuntu: libopus0, usually already installed).
 """
 
@@ -16,6 +18,7 @@ import wave
 from pathlib import Path
 
 RATE, CHANNELS, MAX_FRAME = 48000, 1, 5760  # 120 ms at 48 kHz, the largest Opus frame
+PACKET_FRAMES = 960  # 20 ms
 
 
 def load_opus() -> ctypes.CDLL:
@@ -32,11 +35,14 @@ def load_opus() -> ctypes.CDLL:
 
 
 def main() -> int:
-    if len(sys.argv) not in (2, 3):
+    args = sys.argv[1:]
+    conceal = "--no-conceal" not in args
+    args = [a for a in args if a != "--no-conceal"]
+    if len(args) not in (1, 2):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    source = Path(sys.argv[1])
-    target = Path(sys.argv[2]) if len(sys.argv) == 3 else source.with_suffix(".wav")
+    source = Path(args[0])
+    target = Path(args[1]) if len(args) == 2 else source.with_suffix(".wav")
     data = source.read_bytes()
 
     opus = load_opus()
@@ -48,7 +54,7 @@ def main() -> int:
 
     pcm = (ctypes.c_int16 * (MAX_FRAME * CHANNELS))()
     frames: list[bytes] = []
-    packets = errors = 0
+    packets = errors = concealed = 0
     offset = 0
     while offset + 2 <= len(data):
         length = int.from_bytes(data[offset:offset + 2], "little")
@@ -56,11 +62,18 @@ def main() -> int:
         offset += 2 + length
         if len(packet) != length:
             break  # truncated last record
+        if length == 0:
+            if conceal:
+                samples = opus.opus_decode(decoder, None, 0, pcm, PACKET_FRAMES, 0)
+                if samples > 0:
+                    concealed += 1
+                    frames.append(bytes(ctypes.cast(pcm, ctypes.POINTER(ctypes.c_char * (samples * CHANNELS * 2))).contents))
+            continue
         packets += 1
         samples = opus.opus_decode(decoder, packet, length, pcm, MAX_FRAME, 0)
         if samples < 0:
             errors += 1
-            samples = opus.opus_decode(decoder, None, 0, pcm, 960, 0)  # concealment: 20 ms
+            samples = opus.opus_decode(decoder, None, 0, pcm, PACKET_FRAMES, 0)  # concealment: 20 ms
             if samples < 0:
                 continue
         frames.append(bytes(ctypes.cast(pcm, ctypes.POINTER(ctypes.c_char * (samples * CHANNELS * 2))).contents))
@@ -75,7 +88,8 @@ def main() -> int:
 
     peak = max((abs(int.from_bytes(audio[i:i + 2], "little", signed=True)) for i in range(0, len(audio), 2)), default=0)
     seconds = len(audio) / (2 * CHANNELS * RATE)
-    print(f"{packets} packet(s), {errors} decode error(s), {seconds:.2f} s, peak {peak} / 32767 -> {target}")
+    print(f"{packets} packet(s), {concealed} concealed, {errors} decode error(s), {seconds:.2f} s, "
+          f"peak {peak} / 32767 -> {target}")
     return 0 if errors == 0 else 1
 
 
