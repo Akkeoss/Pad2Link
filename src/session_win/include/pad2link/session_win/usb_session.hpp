@@ -1,0 +1,56 @@
+// The real controller plugged over USB, for the daemon. Windows uses it directly (no virtual
+// controller); this session:
+//  - sends the USB start-up (SDL's sequence) when the cable goes in. It also drops the Bluetooth
+//    link the controller keeps with the cable plugged in: until then its audio stays on Bluetooth
+//    and the USB headset is silent (27/11/2026);
+//  - reads the battery and the jack from its input reports (the HID interface is shared);
+//  - selects report 0x09 again once Steam has let the command interface go: Steam leaves the
+//    controller on report 0x05, where DirectInput sees nothing.
+// The command interface (WinUSB, exclusive) is only held for those few commands, so that Steam
+// can take it. Windows only.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "pad2link/protocol/report.hpp"
+
+namespace pad2link::session_win {
+
+struct UsbSessionStatus {
+    bool plugged = false;  // the real controller is plugged over USB
+    bool ready = false;    // its input reports flow (the start-up is done, by us or by Steam)
+    std::uint8_t report_id = 0;  // the report it streams: 0x09, or 0x05 with Steam
+    std::optional<protocol::PowerInfo> power;  // report 0x09
+    std::optional<std::uint16_t> battery_mv;   // report 0x05
+    std::optional<std::uint8_t> headset_state;  // report 0x09
+};
+
+class UsbSession {
+public:
+    using LogHandler = std::function<void(const std::string&)>;
+    using StatusHandler = std::function<void(const UsbSessionStatus&)>;
+
+    UsbSession();
+    ~UsbSession();
+    UsbSession(const UsbSession&) = delete;
+    UsbSession& operator=(const UsbSession&) = delete;
+
+    void on_log(LogHandler handler);
+    // On every change (plugged, ready, battery, jack), on run()'s thread.
+    void on_status(StatusHandler handler);
+
+    // Blocks until `stopping()` is true (polled every 250 ms).
+    void run(const std::function<bool()>& stopping);
+
+    [[nodiscard]] UsbSessionStatus status() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace pad2link::session_win

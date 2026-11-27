@@ -447,3 +447,17 @@ TEST(Bridge, TheHeadsetOutputCanStayReadyWithoutTheHost) {
     EXPECT_EQ(calls_now(), (std::vector<bool>{true, false}));
     ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 2; }));  // 18/04 00
 }
+
+TEST(Bridge, NoAudioOffWhileTheControllerPlaysOverUsb) {
+    // 18/04 00 over Bluetooth would silence the audio the controller plays over USB.
+    Fixture f;
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 1, 3, 0}, {}).stall);  // headphones
+    ASSERT_TRUE(wait_for([&] { return f.bridge.stats().headset; }));
+    f.bridge.set_usb_audio(true);  // cable plugged in
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 0, 3, 0}, {}).stall);  // virtual withdrawn
+    ASSERT_TRUE(wait_for([&] { return !f.bridge.stats().headset; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_EQ(count_sent(f.controller, 0x18, 0x04), 1u);  // only the 18/04 01 of the start
+    f.bridge.set_usb_audio(false);  // cable unplugged, nothing open: now 18/04 00
+    ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 2; }));
+}

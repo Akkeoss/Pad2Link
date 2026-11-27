@@ -427,6 +427,28 @@ Switch2Device::Bytes Switch2Device::take_microphone_packet(std::size_t length) {
     return packet;
 }
 
+void Switch2Device::reset_host_state() {
+    AudioStreamHandler handler;
+    bool headphones = false, microphone = false;
+    {
+        std::lock_guard lock(mutex_);
+        headphones = headphones_alt_ == 1;
+        microphone = microphone_alt_ == 1;
+        headphones_alt_ = microphone_alt_ = 0;
+        microphone_.clear();
+        microphone_playing_ = false;
+        reports_.clear();
+        responses_.clear();
+        handler = audio_stream_handler_;
+    }
+    if (handler && headphones) {
+        handler(AudioStream::Headphones, false);
+    }
+    if (handler && microphone) {
+        handler(AudioStream::Microphone, false);
+    }
+}
+
 bool Switch2Device::audio_active(AudioStream stream) const {
     std::lock_guard lock(mutex_);
     return (stream == AudioStream::Headphones ? headphones_alt_ : microphone_alt_) == 1;

@@ -102,6 +102,40 @@ bool set_default(const std::wstring& id, ERole role) {
 
 }  // namespace
 
+bool reopen_default_output() {
+    const auto e = enumerator();
+    if (!e) {
+        return false;
+    }
+    const auto current = default_id(*e.Get(), eRender, eConsole);
+    ComPtr<IMMDeviceCollection> devices;
+    if (current.empty() || FAILED(e->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices))) {
+        return false;
+    }
+    UINT count = 0;
+    devices->GetCount(&count);
+    for (UINT i = 0; i < count; ++i) {
+        ComPtr<IMMDevice> device;
+        if (FAILED(devices->Item(i, &device))) {
+            continue;
+        }
+        const auto other = device_id(*device.Get());
+        if (other.empty() || other == current) {
+            continue;
+        }
+        for (const auto role : kAllRoles) {
+            set_default(other, role);
+        }
+        Sleep(300);
+        bool ok = true;
+        for (const auto role : kAllRoles) {
+            ok = set_default(current, role) && ok;
+        }
+        return ok;
+    }
+    return false;
+}
+
 ControllerEndpoints find_controller_endpoints() {
     const auto e = enumerator();
     if (!e) {
@@ -144,6 +178,7 @@ bool DefaultAudioSwitch::switch_to_controller(const ControllerEndpoints& control
     if (!ok) {
         error = "Windows refused to change the default device (IPolicyConfig)";
     }
+    target_ = controller;
     switched_ = true;
     return ok;
 }

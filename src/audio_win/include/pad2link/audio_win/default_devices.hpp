@@ -29,6 +29,11 @@ struct ControllerEndpoints {
 // The controller's active audio endpoints, if Windows shows them yet.
 [[nodiscard]] ControllerEndpoints find_controller_endpoints();
 
+// Makes Windows reopen its stream to the default output: another active output for a moment,
+// then the default again. Windows keeps one stream per output and mixes every application in it;
+// a stream opened while the controller would not play over USB stays mute until then.
+bool reopen_default_output();
+
 class DefaultAudioSwitch {
 public:
     // Render then capture, for the console, multimedia and communications roles.
@@ -51,9 +56,13 @@ public:
     bool leave_controller(const ControllerEndpoints& controller);
 
     [[nodiscard]] bool switched() const noexcept { return switched_; }
+    // The endpoints switched to: the controller's change between the virtual one (Bluetooth) and
+    // the real one (USB cable).
+    [[nodiscard]] const ControllerEndpoints& target() const noexcept { return target_; }
 
 private:
     Devices remembered_{};
+    ControllerEndpoints target_;
     bool switched_ = false;
 };
 

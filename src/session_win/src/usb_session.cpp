@@ -1,0 +1,247 @@
+#include "pad2link/session_win/usb_session.hpp"
+
+#include <windows.h>
+#include <tlhelp32.h>
+
+#include <chrono>
+#include <mutex>
+#include <thread>
+
+#include "pad2link/protocol/commands.hpp"
+#include "pad2link/protocol/ids.hpp"
+#include "pad2link/session_win/usb_presence.hpp"
+#include "pad2link/transport/setup.hpp"
+#include "pad2link/usb_win/usb_transport.hpp"
+
+namespace pad2link::session_win {
+
+namespace proto = pad2link::protocol;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+namespace {
+
+std::string narrow(const std::wstring& text) { return std::string(text.begin(), text.end()); }  // ASCII IDs
+
+// Steam may let the command interface go for a moment while it still reads report 0x05:
+// report 0x09 is only selected again once Steam is closed.
+bool steam_running() {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return true;  // unknown: leave the controller alone
+    }
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    bool found = false;
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry)) {
+        found = _wcsicmp(entry.szExeFile, L"steam.exe") == 0;
+    }
+    CloseHandle(snapshot);
+    return found;
+}
+
+}  // namespace
+
+struct UsbSession::Impl {
+    mutable std::mutex mutex;  // status, handlers, report state
+    UsbSessionStatus current;
+    LogHandler log_handler;
+    StatusHandler status_handler;
+    Clock::time_point last_report{};
+    Clock::time_point last_parse{};
+    bool changed = false;  // something to publish (set by the report thread)
+
+    std::unique_ptr<transport::Transport> usb;
+    std::wstring instance;
+
+    void log(const std::string& message) {
+        LogHandler handler;
+        {
+            std::lock_guard lock(mutex);
+            handler = log_handler;
+        }
+        if (handler) {
+            handler(message);
+        }
+    }
+
+    void publish() {
+        UsbSessionStatus copy;
+        StatusHandler handler;
+        {
+            std::lock_guard lock(mutex);
+            changed = false;
+            copy = current;
+            handler = status_handler;
+        }
+        if (handler) {
+            handler(copy);
+        }
+    }
+
+    // Input reports (HID thread): battery and jack, read every 250 ms at most.
+    void on_report(const transport::InputReport& report) {
+        const auto now = Clock::now();
+        std::lock_guard lock(mutex);
+        last_report = now;
+        if (!report.bytes.empty() && report.bytes[0] != current.report_id) {
+            current.report_id = report.bytes[0];
+            changed = true;
+        }
+        if (now - last_parse < 250ms) {
+            return;
+        }
+        last_parse = now;
+        if (const auto state = proto::parse_usb_report(report.bytes)) {
+            const auto before_power = current.power;
+            const auto before_jack = current.headset_state;
+            if (state->power) {
+                current.power = state->power;
+                current.headset_state = state->headset_state;
+            }
+            if (state->battery_mv) {
+                current.battery_mv = state->battery_mv;
+            }
+            const auto same_power = [](const std::optional<proto::PowerInfo>& a, const std::optional<proto::PowerInfo>& b) {
+                return a.has_value() == b.has_value() &&
+                       (!a || (a->battery_level == b->battery_level && a->charging == b->charging));
+            };
+            if (!same_power(before_power, current.power) || before_jack != current.headset_state) {
+                changed = true;
+            }
+        }
+    }
+
+    // The start-up over the command interface, held only for it. False when another program
+    // (Steam) holds the interface: that program does the start-up itself.
+    bool start_up() {
+        if (!usb->acquire_commands()) {
+            return false;
+        }
+        const auto init = transport::initialize_usb(*usb, proto::kPlayerLedPatterns[0]);
+        usb->release_commands();
+        log("USB start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) +
+            " commands answered (the controller leaves Bluetooth)");
+        return true;
+    }
+
+    void open(const std::wstring& id) {
+        for (const auto& paths : usb_win::enumerate_controllers()) {
+            if (_wcsicmp(paths.device_instance.c_str(), id.c_str()) != 0) {
+                continue;  // the virtual controller has the same IDs
+            }
+            std::string error;
+            usb = usb_win::open_usb_transport(paths, error);
+            if (!usb) {
+                log("USB: cannot open the controller: " + error);
+                return;
+            }
+            instance = id;
+            log("controller plugged over USB (" + narrow(id) + ")");
+            // Plugged before the start-up: the Bluetooth link drops during it, and the daemon
+            // must know the cable takes over (no detour through the user's devices).
+            {
+                std::lock_guard lock(mutex);
+                current = UsbSessionStatus{};
+                current.plugged = true;
+                last_report = Clock::now();
+            }
+            publish();
+            if (!start_up()) {
+                log("USB: command interface busy (Steam?): it does the start-up itself");
+            }
+            usb->start([this](const transport::InputReport& r) { on_report(r); });
+            return;
+        }
+    }
+
+    void close() {
+        if (usb) {
+            usb->stop();
+            usb.reset();
+            log("controller unplugged from USB");
+        }
+        instance.clear();
+        {
+            std::lock_guard lock(mutex);
+            current = UsbSessionStatus{};
+        }
+        publish();
+    }
+};
+
+UsbSession::UsbSession() : impl_(std::make_unique<Impl>()) {}
+
+UsbSession::~UsbSession() {
+    if (impl_->usb) {
+        impl_->usb->stop();
+    }
+}
+
+void UsbSession::on_log(LogHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->log_handler = std::move(handler);
+}
+
+void UsbSession::on_status(StatusHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->status_handler = std::move(handler);
+}
+
+void UsbSession::run(const std::function<bool()>& stopping) {
+    auto& d = *impl_;
+    auto next_presence = Clock::now();
+    auto next_steam_check = Clock::now() + 2s;
+    while (!stopping()) {
+        std::this_thread::sleep_for(250ms);
+        const auto now = Clock::now();
+        if (now >= next_presence) {  // about 1 ms of PnP queries once a second
+            next_presence = now + 1s;
+            const auto id = physical_controller_instance();
+            if (!id.empty() && !d.usb) {
+                d.open(id);
+            } else if (d.usb && (id.empty() || _wcsicmp(id.c_str(), d.instance.c_str()) != 0)) {
+                d.close();
+            }
+        }
+        if (!d.usb) {
+            continue;
+        }
+        bool ready = false, publish = false;
+        std::uint8_t report_id = 0;
+        {
+            std::lock_guard lock(d.mutex);
+            ready = now - d.last_report < 1s;
+            if (ready != d.current.ready) {
+                d.current.ready = ready;
+                d.changed = true;
+            }
+            publish = d.changed;
+            report_id = d.current.report_id;
+        }
+        if (publish) {
+            d.publish();
+        }
+        // Steam leaves report 0x05 behind: once it lets the command interface go, 0x09 again.
+        if (now >= next_steam_check) {
+            next_steam_check = now + 3s;
+            if (report_id == proto::report_id::kUnified && !steam_running() && d.usb->acquire_commands()) {
+                const bool ok = d.usb->switch_input_report(proto::report_id::kPro);
+                d.usb->release_commands();
+                d.log(ok ? "USB: report 0x09 selected again (Steam let the controller go)"
+                         : "USB: could not select report 0x09 again");
+            }
+        }
+    }
+    if (d.usb) {
+        d.usb->stop();
+        d.usb.reset();
+    }
+}
+
+UsbSessionStatus UsbSession::status() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->current;
+}
+
+}  // namespace pad2link::session_win

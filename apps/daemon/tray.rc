@@ -12,3 +12,5 @@ IDI_TRAY_BLUETOOTH_DARK     ICON "../../assets/branding/tray/tray-bluetooth-dark
 IDI_TRAY_BLUETOOTH_LIGHT    ICON "../../assets/branding/tray/tray-bluetooth-light.ico"
 IDI_TRAY_BATTERY_LOW_DARK   ICON "../../assets/branding/tray/tray-battery-low-dark.ico"
 IDI_TRAY_BATTERY_LOW_LIGHT  ICON "../../assets/branding/tray/tray-battery-low-light.ico"
+IDI_TRAY_USB_DARK           ICON "../../assets/branding/tray/tray-usb-dark.ico"
+IDI_TRAY_USB_LIGHT          ICON "../../assets/branding/tray/tray-usb-light.ico"

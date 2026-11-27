@@ -40,6 +40,9 @@ struct BleSessionStatus {
     State state = State::Starting;
     std::uint64_t address = 0;  // controller, when connected
     bool attached = false;      // the virtual controller is attached (Windows sees it)
+    // The real controller is plugged over USB: Windows uses it (and its headset) directly, the
+    // virtual one is withdrawn; the Bluetooth link stays for the battery and the jack.
+    bool usb = false;
     double connection_interval_ms = 0;
     double report_hz = 0;
     bridge::Bridge::Stats bridge;  // battery, jack, headset and microphone streams...

@@ -75,6 +75,10 @@ public:
     // host does not play on the virtual headphones: the controller opens its jack about 0.5 s
     // after the stream starts, which would cut the start of short sounds.
     void set_headset_ready(bool ready);
+    // The controller plays its audio over USB (cable plugged in) while its Bluetooth link stays:
+    // 18/04 00 would silence it there too (27/11/2026: no sound over USB after the handover), so
+    // it is not sent, and 18/04 01 is sent again if it was.
+    void set_usb_audio(bool usb);
     void on_microphone(MicrophoneHandler handler);
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);

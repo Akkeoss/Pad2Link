@@ -8,6 +8,7 @@ struct Strings {
     const wchar_t* starting;
     const wchar_t* scanning;
     const wchar_t* connected;
+    const wchar_t* connected_usb;
     const wchar_t* not_attached;
     const wchar_t* battery;            // followed by a percentage
     const wchar_t* charging;
@@ -29,6 +30,7 @@ inline const Strings kFrench{
     L"Démarrage…",
     L"En attente de la manette : appuie sur un bouton",
     L"Manette connectée en Bluetooth",
+    L"Manette branchée en USB",
     L"Manette virtuelle pas encore visible par Windows",
     L"Batterie ~",
     L" (en charge)",
@@ -50,6 +52,7 @@ inline const Strings kEnglish{
     L"Starting…",
     L"Waiting for the controller: press a button",
     L"Controller connected over Bluetooth",
+    L"Controller plugged in over USB",
     L"Virtual controller not visible to Windows yet",
     L"Battery ~",
     L" (charging)",

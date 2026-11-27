@@ -86,6 +86,10 @@ public:
     [[nodiscard]] Bytes take_microphone_packet(std::size_t length);
 
     [[nodiscard]] bool audio_active(AudioStream stream) const;
+
+    // The host went away (the virtual controller withdrawn): its alternate settings, queued
+    // reports, responses and microphone audio are forgotten; open streams are reported closed.
+    void reset_host_state();
     [[nodiscard]] AudioLevel audio_level(AudioStream stream) const;
 
     // --- Source side --------------------------------------------------------------------

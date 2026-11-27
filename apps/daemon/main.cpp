@@ -24,6 +24,7 @@
 #include "pad2link/audio_win/default_devices.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/ble_session.hpp"
+#include "pad2link/session_win/usb_session.hpp"
 #include "pad2link/version.hpp"
 #include "settings.hpp"
 #include "strings.hpp"
@@ -35,6 +36,8 @@ namespace fs = std::filesystem;
 namespace proto = pad2link::protocol;
 using pad2link::session_win::BleSession;
 using pad2link::session_win::BleSessionStatus;
+using pad2link::session_win::UsbSession;
+using pad2link::session_win::UsbSessionStatus;
 using namespace pad2link::daemon;
 
 constexpr UINT kTrayMessage = WM_APP + 1;    // the icon's mouse events
@@ -86,8 +89,9 @@ struct App {
     fs::path log_directory;
     LogFile log;
 
-    std::mutex mutex;  // status
+    std::mutex mutex;  // status, usb_status
     BleSessionStatus status;
+    UsbSessionStatus usb_status;
     bool low_battery_warned = false;  // UI thread only
 
     fs::path settings_path;
@@ -102,6 +106,8 @@ struct App {
     std::atomic<bool> stopping{false};
     std::unique_ptr<BleSession> session;
     std::thread session_thread;
+    std::unique_ptr<UsbSession> usb_session;
+    std::thread usb_thread;
 };
 
 App app;
@@ -119,17 +125,61 @@ HICON load_icon(int dark_id, int light_id) {
                                          GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
 }
 
-std::optional<int> battery_percent(const BleSessionStatus& s) {
-    if (s.bridge.power) {
-        return proto::battery_percent_from_level(s.bridge.power->battery_level);
+// The controller as the icon and the audio switch see it, from both sessions: over USB (the
+// cable, the USB session's reports) or Bluetooth (the Bluetooth session's bridge).
+struct View {
+    enum class Link { None, Bluetooth, Usb };
+    Link link = Link::None;
+    BleSessionStatus::State bluetooth = BleSessionStatus::State::Starting;  // the texts without a link
+    bool attached = true;  // the virtual controller is attached (Bluetooth)
+    bool headset_stream = false, microphone = false;  // Bluetooth streams
+    std::optional<proto::PowerInfo> power;
+    std::optional<std::uint16_t> battery_mv;
+    // Unknown on purpose while the cable goes in: the USB headset must not become the default
+    // before the USB start-up has taken the audio back from Bluetooth (its stream would stay mute).
+    std::optional<std::uint8_t> headset_state;
+};
+
+View current_view() {
+    std::lock_guard lock(app.mutex);
+    const auto& b = app.status;
+    const auto& u = app.usb_status;
+    View v;
+    v.bluetooth = b.state;
+    if (u.ready) {
+        v.link = View::Link::Usb;
+        v.power = u.power;
+        v.battery_mv = u.battery_mv;
+        v.headset_state = u.headset_state;
+    } else if (b.state == BleSessionStatus::State::Connected && (b.usb || u.plugged)) {
+        v.link = View::Link::Usb;  // the cable is in, the USB start-up not done yet
+        v.power = b.bridge.power;
+        v.battery_mv = b.bridge.battery_mv;
+    } else if (b.state == BleSessionStatus::State::Connected) {
+        v.link = View::Link::Bluetooth;
+        v.attached = b.attached;
+        v.headset_stream = b.bridge.headset;
+        v.microphone = b.bridge.microphone;
+        v.power = b.bridge.power;
+        v.battery_mv = b.bridge.battery_mv;
+        v.headset_state = b.bridge.headset_state;
+    } else if (u.plugged) {
+        v.link = View::Link::Usb;  // plugged, its reports not flowing yet
     }
-    if (s.bridge.battery_mv) {
-        return proto::battery_percent_from_mv(*s.bridge.battery_mv);
+    return v;
+}
+
+std::optional<int> battery_percent(const View& v) {
+    if (v.power) {
+        return proto::battery_percent_from_level(v.power->battery_level);
+    }
+    if (v.battery_mv) {
+        return proto::battery_percent_from_mv(*v.battery_mv);
     }
     return std::nullopt;
 }
 
-bool charging(const BleSessionStatus& s) { return s.bridge.power && s.bridge.power->charging; }
+bool charging(const View& v) { return v.power && v.power->charging; }
 
 // "Pad2Link 0.1.0"
 std::wstring product_line() {
@@ -137,52 +187,48 @@ std::wstring product_line() {
     return std::wstring(app.text->app) + L" " + std::wstring(version.begin(), version.end());
 }
 
-std::wstring status_text(const BleSessionStatus& s) {
+std::wstring status_text(const View& v) {
     const auto& t = *app.text;
-    switch (s.state) {
-        case BleSessionStatus::State::Starting:
-            return t.starting;
-        case BleSessionStatus::State::Scanning:
-            return t.scanning;
-        case BleSessionStatus::State::Stopped:
-            return t.stopped;
-        case BleSessionStatus::State::Connected:
-            break;
+    if (v.link == View::Link::None) {
+        switch (v.bluetooth) {
+            case BleSessionStatus::State::Starting:
+                return t.starting;
+            case BleSessionStatus::State::Stopped:
+                return t.stopped;
+            default:
+                return t.scanning;
+        }
     }
-    std::wstring text = t.connected;
-    if (const auto percent = battery_percent(s)) {
-        text += L"\n" + std::wstring(t.battery) + std::to_wstring(*percent) + L" %" + (charging(s) ? t.charging : L"");
+    std::wstring text = v.link == View::Link::Usb ? t.connected_usb : t.connected;
+    if (const auto percent = battery_percent(v)) {
+        text += L"\n" + std::wstring(t.battery) + std::to_wstring(*percent) + L" %" + (charging(v) ? t.charging : L"");
     }
-    if (!s.attached) {
+    if (v.link == View::Link::Bluetooth && !v.attached) {
         text += L"\n" + std::wstring(t.not_attached);
     }
-    if (s.bridge.headset) {
+    if (v.headset_stream) {
         text += L"\n" + std::wstring(t.headset_playing);
     }
-    if (s.bridge.microphone) {
+    if (v.microphone) {
         text += L"\n" + std::wstring(t.microphone_on);
     }
     return text;
 }
 
 void update_tray(bool add) {
-    BleSessionStatus s;
-    {
-        std::lock_guard lock(app.mutex);
-        s = app.status;
-    }
+    const auto s = current_view();
     const auto percent = battery_percent(s);
-    const bool low = s.state == BleSessionStatus::State::Connected && percent && *percent <= kLowBattery && !charging(s);
+    const bool low = s.link != View::Link::None && percent && *percent <= kLowBattery && !charging(s);
     NOTIFYICONDATAW data{};
     data.cbSize = sizeof(data);
     data.hWnd = app.window;
     data.uID = 1;
     data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_SHOWTIP;
     data.uCallbackMessage = kTrayMessage;
-    data.hIcon = s.state != BleSessionStatus::State::Connected
-                     ? load_icon(IDI_TRAY_DISCONNECTED_DARK, IDI_TRAY_DISCONNECTED_LIGHT)
-                 : low ? load_icon(IDI_TRAY_BATTERY_LOW_DARK, IDI_TRAY_BATTERY_LOW_LIGHT)
-                       : load_icon(IDI_TRAY_BLUETOOTH_DARK, IDI_TRAY_BLUETOOTH_LIGHT);
+    data.hIcon = s.link == View::Link::None ? load_icon(IDI_TRAY_DISCONNECTED_DARK, IDI_TRAY_DISCONNECTED_LIGHT)
+                 : low                       ? load_icon(IDI_TRAY_BATTERY_LOW_DARK, IDI_TRAY_BATTERY_LOW_LIGHT)
+                 : s.link == View::Link::Usb ? load_icon(IDI_TRAY_USB_DARK, IDI_TRAY_USB_LIGHT)
+                                             : load_icon(IDI_TRAY_BLUETOOTH_DARK, IDI_TRAY_BLUETOOTH_LIGHT);
     wcsncpy_s(data.szTip, (product_line() + L"\n" + status_text(s)).c_str(), _TRUNCATE);
 
     // Every battery change in the log: the discharge rate, with and without the ready headset
@@ -191,7 +237,8 @@ void update_tray(bool add) {
         app.logged_battery = *percent;
         app.logged_charging = charging(s);
         app.log.write("battery " + std::to_string(*percent) + " %" + (charging(s) ? " (charging)" : "") +
-                      (s.bridge.headset_state && proto::headset_connected(*s.bridge.headset_state) ? ", headset plugged" : "") +
+                      (s.link == View::Link::Usb ? ", USB" : ", Bluetooth") +
+                      (s.headset_state && proto::headset_connected(*s.headset_state) ? ", headset plugged" : "") +
                       (app.settings.keep_headset_ready ? ", output kept ready" : ""));
     }
 
@@ -230,9 +277,9 @@ void remember_audio_devices() {
     }
 }
 
-void follow_jack(const BleSessionStatus& s) {
+void follow_jack(const View& s) {
     using pad2link::audio_win::ControllerEndpoints;
-    const bool connected = s.state == BleSessionStatus::State::Connected;
+    const bool connected = s.link != View::Link::None;
     const bool was_connected = app.audio_connected;
     app.audio_connected = connected;
     if (!connected) {
@@ -246,10 +293,10 @@ void follow_jack(const BleSessionStatus& s) {
     if (endpoints.headphones.empty()) {
         return;  // not visible to Windows yet
     }
-    if (!s.bridge.headset_state) {
-        return;  // the jack is not known yet (first report within 250 ms of the connection)
+    if (!s.headset_state) {
+        return;  // the jack is not known yet (first report, or the cable just went in)
     }
-    const auto state = *s.bridge.headset_state;
+    const auto state = *s.headset_state;
     const bool plugged = proto::headset_connected(state);
     // Logged when its meaning changes (empty, headphones, headset): the other bits flip during
     // playback.
@@ -268,7 +315,15 @@ void follow_jack(const BleSessionStatus& s) {
         }
         return;
     }
-    if (plugged && !app.audio.switched()) {
+    // Also when the controller's endpoints changed under the switch: virtual (Bluetooth) <-> real
+    // (USB cable).
+    if (plugged && (!app.audio.switched() || app.audio.target().headphones != endpoints.headphones)) {
+        // Over USB, Windows may already have put these headphones as the default by itself (a new
+        // device), with a stream started before the USB start-up took the audio back from
+        // Bluetooth, which stays mute: away first, so that the applications open a new stream.
+        if (s.link == View::Link::Usb) {
+            app.audio.leave_controller(endpoints);
+        }
         std::string error;
         const bool microphone = proto::headset_has_microphone(state);
         if (app.audio.switch_to_controller(endpoints, microphone, error)) {
@@ -289,11 +344,7 @@ void follow_jack(const BleSessionStatus& s) {
 }
 
 void show_menu(int x, int y) {
-    BleSessionStatus s;
-    {
-        std::lock_guard lock(app.mutex);
-        s = app.status;
-    }
+    const auto s = current_view();
     HMENU menu = CreatePopupMenu();
     auto first_line = status_text(s);
     first_line = first_line.substr(0, first_line.find(L'\n'));
@@ -318,6 +369,9 @@ void stop_session() {
     app.stopping = true;
     if (app.session_thread.joinable()) {
         app.session_thread.join();
+    }
+    if (app.usb_thread.joinable()) {
+        app.usb_thread.join();
     }
 }
 
@@ -345,12 +399,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             } else {
                 app.audio_event_pending = false;
             }
-            BleSessionStatus s;
-            {
-                std::lock_guard lock(app.mutex);
-                s = app.status;
-            }
-            follow_jack(s);
+            follow_jack(current_view());
             return 0;
         }
         case WM_SETTINGCHANGE:
@@ -390,6 +439,16 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     break;
             }
             return 0;
+        case WM_POWERBROADCAST:
+            // Sleep drops the Bluetooth link and the USB devices; the sessions see it (no report
+            // for 1 s, the cable gone) and reconnect after the resume. Logged for diagnostics.
+            if (wparam == PBT_APMSUSPEND) {
+                app.log.write("Windows going to sleep");
+            } else if (wparam == PBT_APMRESUMEAUTOMATIC) {
+                app.log.write("Windows resumed");
+                PostMessageW(window, kStatusMessage, 0, 0);
+            }
+            return TRUE;
         case WM_ENDSESSION:
             if (wparam) {  // logging off or shutting down: release the controller cleanly
                 app.log.write("Windows session ending");
@@ -487,6 +546,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             app.log.write("session ended: " + app.session->last_error());
         }
     });
+    // The controller plugged over USB: start-up (it leaves Bluetooth), battery, jack, report 0x09
+    // after Steam.
+    app.usb_session = std::make_unique<UsbSession>();
+    app.usb_session->on_log([](const std::string& line) { app.log.write(line); });
+    app.usb_session->on_status([](const UsbSessionStatus& s) {
+        {
+            std::lock_guard lock(app.mutex);
+            app.usb_status = s;
+        }
+        PostMessageW(app.window, kStatusMessage, 0, 0);
+    });
+    app.usb_thread = std::thread([] { app.usb_session->run([] { return app.stopping.load(); }); });
 
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {

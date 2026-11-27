@@ -20,6 +20,7 @@
 #include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/ids.hpp"
 #include "pad2link/protocol/report.hpp"
+#include "pad2link/session_win/usb_presence.hpp"
 #include "pad2link/transport/setup.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
 
@@ -224,15 +225,50 @@ struct BleSession::Impl {
             fail(why);
             return End::Failed;
         }
-        usb_emu::UsbipServer server(device, static_cast<std::uint16_t>(options.port));
-        server.on_log([this](const std::string& m) { log(m); });
-        server.set_frame_clock(usbip_win2_frame);
-        if (!server.start(why)) {
-            fail(why);
+        // The virtual controller: USB/IP server + usbip-win2's attach. Withdrawn while the real
+        // controller is plugged over USB (27/11/2026: the controller then keeps its Bluetooth
+        // link but plays its audio over USB, and Windows would see two controllers).
+        std::unique_ptr<usb_emu::UsbipServer> server;
+        std::thread attacher;
+        const auto withdraw = [&] {
+            if (server) {
+                server->stop();  // usbip-win2 detaches it: Windows sees it unplugged at once
+            }
+            if (attacher.joinable()) {
+                attacher.join();
+            }
+            server.reset();
+            device.reset_host_state();
+        };
+        const auto expose = [&]() -> bool {
+            std::string error;
+            server = std::make_unique<usb_emu::UsbipServer>(device, static_cast<std::uint16_t>(options.port));
+            server->on_log([this](const std::string& m) { log(m); });
+            server->set_frame_clock(usbip_win2_frame);
+            if (!server->start(error)) {
+                server.reset();
+                fail(error);
+                return false;
+            }
+            log("virtual controller exported on 127.0.0.1:" + std::to_string(options.port));
+            if (options.attach) {
+                attacher = std::thread([&] {
+                    const int code = attach_with_usbip(options.port, device.exported().bus_id);
+                    log(code == 0    ? "usbip-win2: virtual controller attached"
+                        : code == -1 ? "usbip-win2 not found (C:\\Program Files\\USBip\\usbip.exe): attach it by hand"
+                                     : "usbip-win2 attach failed (exit code " + std::to_string(code) + ")");
+                });
+            }
+            return true;
+        };
+        bool usb = physical_controller_plugged();
+        if (usb) {
+            log("the controller is plugged over USB: Windows uses it directly, no virtual controller");
+            bridge.set_usb_audio(true);
+        } else if (!expose()) {
             bridge.stop();
             return End::Failed;
         }
-        log("virtual controller exported on 127.0.0.1:" + std::to_string(options.port));
         const double final_interval = ble->connection_interval_ms().value_or(0);
         {
             char text[64];
@@ -243,20 +279,11 @@ struct BleSession::Impl {
             s.state = BleSessionStatus::State::Connected;
             s.address = address;
             s.attached = false;
+            s.usb = usb;
             s.connection_interval_ms = final_interval;
             s.report_hz = 0;
             s.bridge = bridge.stats();
         });
-
-        std::thread attacher;
-        if (options.attach) {
-            attacher = std::thread([&] {
-                const int code = attach_with_usbip(options.port, device.exported().bus_id);
-                log(code == 0    ? "usbip-win2: virtual controller attached"
-                    : code == -1 ? "usbip-win2 not found (C:\\Program Files\\USBip\\usbip.exe): attach it by hand"
-                                 : "usbip-win2 attach failed (exit code " + std::to_string(code) + ")");
-            });
-        }
 
         timeBeginPeriod(1);  // isochronous completions every few ms
         auto next_status = Clock::now() + 2s;
@@ -269,6 +296,7 @@ struct BleSession::Impl {
         auto reports_moved = Clock::now();
         std::optional<std::uint8_t> watched_jack;  // published at once when it changes
         bool headset_ready = false;                // what the bridge was last told
+        auto next_usb_check = Clock::now() + 1s;
         End end = End::Stopped;
         while (true) {
             if (stopping()) {
@@ -287,7 +315,28 @@ struct BleSession::Impl {
                 watched_jack = now_stats.headset_state;
                 publish([&](BleSessionStatus& st) { st.bridge = now_stats; });
             }
-            const bool ready = keep_headset_ready && now_stats.headset_state &&
+            if (now >= next_usb_check) {  // the cable: about 1 ms of PnP queries once a second
+                next_usb_check = now + 1s;
+                const bool plugged = physical_controller_plugged();
+                if (plugged != usb) {
+                    usb = plugged;
+                    if (usb) {
+                        log("cable plugged: Windows uses the controller over USB, virtual controller withdrawn");
+                        bridge.set_usb_audio(true);  // first: no 18/04 00 when the virtual streams close
+                        withdraw();
+                    } else {
+                        log("cable unplugged: back to Bluetooth, virtual controller exposed again");
+                        bridge.set_usb_audio(false);
+                        expose();
+                    }
+                    publish([&](BleSessionStatus& st) {
+                        st.usb = usb;
+                        st.attached = false;
+                    });
+                }
+            }
+            // Over USB the controller ignores the Bluetooth audio: nothing to keep ready.
+            const bool ready = keep_headset_ready && !usb && now_stats.headset_state &&
                                proto::headset_connected(*now_stats.headset_state);
             if (ready != headset_ready) {
                 headset_ready = ready;
@@ -306,11 +355,12 @@ struct BleSession::Impl {
                 continue;
             }
             const auto b = bridge.stats();
-            const auto s = server.stats();
+            const auto s = server ? server->stats() : usb_emu::UsbipServer::Stats{};
+            const bool attached = server && server->client_attached();
             const double seconds = std::chrono::duration<double>(now - last_status).count();
             const double hz = static_cast<double>(b.reports - last_reports) / seconds;
             publish([&](BleSessionStatus& st) {
-                st.attached = server.client_attached();
+                st.attached = attached;
                 st.report_hz = hz;
                 st.bridge = b;
             });
@@ -321,7 +371,7 @@ struct BleSession::Impl {
                               "rumble %zu | USB IN %zu%s",
                               hz, b.report_id, b.vertical_axes_corrected ? " (Y for DirectInput)" : "", b.commands_forwarded,
                               b.commands_cached, b.commands_local, b.commands_blocked, b.commands_unanswered, b.rumble,
-                              s.in_completed, server.client_attached() ? "" : " (not attached)");
+                              s.in_completed, usb ? " (plugged over USB)" : attached ? "" : " (not attached)");
                 log(text);
                 if (b.headset) {
                     const auto a = streamer.stats();
@@ -356,14 +406,11 @@ struct BleSession::Impl {
         if (end == End::Disconnected) {
             ble->abandon();  // no more GATT call to wait for: each would take seconds
             log("controller disconnected: " + ble->last_error());
-            server.stop();  // Windows sees the virtual controller unplugged at once
+            withdraw();  // Windows sees the virtual controller unplugged at once
         }
         bridge.stop();  // stops the headset stream too
-        server.stop();  // usbip-win2 sees the connection close and detaches the virtual controller
+        withdraw();
         timeEndPeriod(1);
-        if (attacher.joinable()) {
-            attacher.join();
-        }
         alignment.reset();
         return end;
     }
@@ -395,7 +442,33 @@ bool BleSession::run(const std::function<bool()>& stopping) {
         return false;
     }
     bool connected_once = false;
+    // The cable plugged in: the USB session has the controller (its start-up drops Bluetooth), no
+    // scanning meanwhile. Checked at most once a second (PnP queries).
+    auto checked = Clock::now() - 1h;
+    bool plugged = false;
+    const auto cable = [&] {
+        if (Clock::now() - checked >= 1s) {
+            checked = Clock::now();
+            plugged = physical_controller_plugged();
+        }
+        return plugged;
+    };
+    bool waiting_for_cable = false;
     while (!stopping()) {
+        if (cable()) {
+            if (!waiting_for_cable) {
+                waiting_for_cable = true;
+                d.log("controller plugged over USB: no Bluetooth scan until the cable is out");
+                d.publish([](BleSessionStatus& s) {
+                    s = BleSessionStatus{};
+                    s.state = BleSessionStatus::State::Scanning;
+                    s.usb = true;
+                });
+            }
+            std::this_thread::sleep_for(250ms);
+            continue;
+        }
+        waiting_for_cable = false;
         d.publish([](BleSessionStatus& s) {
             s = BleSessionStatus{};
             s.state = BleSessionStatus::State::Scanning;
@@ -404,10 +477,14 @@ bool BleSession::run(const std::function<bool()>& stopping) {
         // Long scans in slices, so that stopping() is honoured.
         const auto timeout = d.options.scan_seconds > 0 ? std::chrono::milliseconds(static_cast<long long>(d.options.scan_seconds * 1000))
                                                         : std::chrono::milliseconds(std::chrono::hours(24 * 365));
-        const auto found = ble_win::scan_for_controller(timeout, adapter->address, why, stopping);
+        const auto found =
+            ble_win::scan_for_controller(timeout, adapter->address, why, [&] { return stopping() || cable(); });
         if (!found) {
             if (stopping()) {
                 break;
+            }
+            if (cable()) {
+                continue;  // plugged in while scanning
             }
             d.fail(why);
             if (!d.options.reconnect || d.options.scan_seconds > 0) {

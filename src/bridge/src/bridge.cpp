@@ -75,6 +75,8 @@ struct Bridge::Impl {
     std::optional<bool> microphone_request;  // newest wins: the host opened/closed the microphone
     bool microphone_on = false;              // command thread only
     bool audio_off = false;  // command thread only: we sent 18/04 00, which silences the microphone too
+    std::optional<bool> usb_audio_request;  // newest wins (set_usb_audio)
+    bool usb_audio = false;                 // command thread only
     MicrophoneHandler microphone_handler;
     proto::MicAssembler assembler;  // transport thread, reset before each start
     std::optional<Bytes> rumble_report;  // newest wins
@@ -286,7 +288,7 @@ struct Bridge::Impl {
     // microphone packet after it): sent only once both the headphones and the microphone are
     // closed, and undone with 18/04 01 when the microphone opens again.
     void switch_audio_off_if_unused() {
-        if (!headset_on && !microphone_on && !audio_off) {
+        if (!headset_on && !microphone_on && !audio_off && !usb_audio) {
             send_own("18/04 00 (audio off)", proto::make_headset_output(proto::Transport::Bluetooth, false));
             audio_off = true;
         }
@@ -334,6 +336,16 @@ struct Bridge::Impl {
         }
     }
 
+    void apply_usb_audio(bool usb) {
+        usb_audio = usb;
+        if (usb && audio_off && send_own("18/04 01 (audio on, played over USB)",
+                                         proto::make_headset_output(proto::Transport::Bluetooth, true))) {
+            audio_off = false;
+        } else if (!usb) {
+            switch_audio_off_if_unused();
+        }
+    }
+
     void set_headset_stat(bool on) {
         std::lock_guard lock(stats_mutex);
         counters.headset = on;
@@ -351,13 +363,21 @@ struct Bridge::Impl {
         std::unique_lock lock(mutex);
         while (running) {
             wake.wait(lock, [this] {
-                return !running || !commands.empty() || headset_request.has_value() || microphone_request.has_value();
+                return !running || !commands.empty() || headset_request.has_value() || microphone_request.has_value() ||
+                       usb_audio_request.has_value();
             });
             while (running && !commands.empty()) {
                 Bytes command = std::move(commands.front());
                 commands.pop_front();
                 lock.unlock();
                 handle_command(command);
+                lock.lock();
+            }
+            if (running && usb_audio_request) {  // before the streams: no 18/04 00 when they close
+                const bool usb = *usb_audio_request;
+                usb_audio_request.reset();
+                lock.unlock();
+                apply_usb_audio(usb);
                 lock.lock();
             }
             if (running && headset_request) {
@@ -490,6 +510,14 @@ void Bridge::set_headset_ready(bool ready) {
         }
         impl_->headset_ready = ready;
         impl_->headset_request = impl_->host_headphones || impl_->headset_ready;
+    }
+    impl_->wake.notify_all();
+}
+
+void Bridge::set_usb_audio(bool usb) {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->usb_audio_request = usb;
     }
     impl_->wake.notify_all();
 }

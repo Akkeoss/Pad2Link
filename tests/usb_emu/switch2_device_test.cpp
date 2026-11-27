@@ -221,3 +221,16 @@ TEST(Switch2Device, CarriesHeadphoneAndMicrophoneAudio) {
     device.push_microphone_audio(std::vector<std::uint8_t>(192, 0x55));
     EXPECT_EQ(device.take_microphone_packet(192), std::vector<std::uint8_t>(192, 0));  // waits for 40 ms again
 }
+
+TEST(Switch2Device, ResettingTheHostClosesItsStreams) {
+    Switch2Device device;
+    std::vector<std::pair<AudioStream, bool>> changes;
+    device.on_audio_stream([&](AudioStream stream, bool active) { changes.emplace_back(stream, active); });
+    ASSERT_FALSE(device.control(SetupPacket{0x01, 0x0B, 1, 3, 0}, {}).stall);
+    device.push_input_report(std::vector<std::uint8_t>(64, 1));
+    device.reset_host_state();
+    EXPECT_FALSE(device.audio_active(AudioStream::Headphones));
+    EXPECT_FALSE(device.take_in(1, 64).has_value());
+    ASSERT_EQ(changes.size(), 2u);
+    EXPECT_EQ(changes[1], std::make_pair(AudioStream::Headphones, false));
+}
