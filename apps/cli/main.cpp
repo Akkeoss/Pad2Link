@@ -24,6 +24,7 @@
 #include <windows.h>
 
 #include "bridge.hpp"
+#include "daemon_client.hpp"
 #include "dump.hpp"
 #include "hci.hpp"
 #include "headset.hpp"
@@ -66,6 +67,7 @@ int usage() {
         "  pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N] [--any-host]\n"
         "  pad2link-cli bridge --ble [--scan N] [--seconds N] [--report 05|09] [--align-others] [--raw-y] [--trace] [--no-attach]\n"
         "  pad2link-cli watch --usb [--seconds N]\n"
+        "  pad2link-cli daemon status|settings|set NAME 0|1   (the running daemon, over its pipe)\n"
 #endif
         "\n"
         "Hex bytes may be separated by spaces, ':' or nothing (\"0c 91 01\" or \"0c9101\").\n");
@@ -244,6 +246,9 @@ int main(int argc, char** argv) {
     }
     if (command == "headset" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_headset_ble(argc, argv);
+    }
+    if (command == "daemon") {
+        return pad2link::cli::cmd_daemon(argc, argv);
     }
     if (command == "send") {
         return pad2link::cli::cmd_send_usb(argc, argv);

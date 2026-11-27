@@ -1,7 +1,9 @@
 // pad2link-daemon: background process with an icon in the notification area. It owns the
 // controller session (Bluetooth -> virtual USB controller with its headset and microphone),
 // reconnects after a disconnection, shows the battery and warns when it runs low, and starts
-// with Windows when asked. Logs: %LOCALAPPDATA%\Pad2Link\logs\daemon.log.
+// with Windows when asked. Logs: %LOCALAPPDATA%\Pad2Link\logs\daemon.log. Clients (the UI,
+// `pad2link-cli daemon`) read the status and change the settings over a pipe private to the user
+// (src/ipc).
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -17,11 +19,13 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "autostart.hpp"
 #include "directinput.hpp"
 #include "pad2link/audio_win/default_devices.hpp"
+#include "pad2link/ipc/pipe_win.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/ble_session.hpp"
 #include "pad2link/session_win/usb_session.hpp"
@@ -43,6 +47,7 @@ using namespace pad2link::daemon;
 constexpr UINT kTrayMessage = WM_APP + 1;    // the icon's mouse events
 constexpr UINT kStatusMessage = WM_APP + 2;  // the session's status changed
 constexpr UINT kAudioMessage = WM_APP + 3;   // an audio device or a default device changed
+constexpr UINT kIpcMessage = WM_APP + 4;     // a client's request, answered on the UI thread
 constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3, kMenuAudioSwitch = 4, kMenuHeadsetReady = 5;
 constexpr int kLowBattery = 15, kBatteryRearm = 25;  // percent
 constexpr std::uintmax_t kMaxLogSize = 5 * 1024 * 1024;
@@ -108,6 +113,7 @@ struct App {
     std::thread session_thread;
     std::unique_ptr<UsbSession> usb_session;
     std::thread usb_thread;
+    pad2link::ipc::PipeServer ipc;
 };
 
 App app;
@@ -138,6 +144,8 @@ struct View {
     // Unknown on purpose while the cable goes in: the USB headset must not become the default
     // before the USB start-up has taken the audio back from Bluetooth (its stream would stay mute).
     std::optional<std::uint8_t> headset_state;
+    std::uint64_t address = 0;  // Bluetooth
+    double interval_ms = 0, report_hz = 0;  // Bluetooth link
 };
 
 View current_view() {
@@ -163,6 +171,9 @@ View current_view() {
         v.power = b.bridge.power;
         v.battery_mv = b.bridge.battery_mv;
         v.headset_state = b.bridge.headset_state;
+        v.address = b.address;
+        v.interval_ms = b.connection_interval_ms;
+        v.report_hz = b.report_hz;
     } else if (u.plugged) {
         v.link = View::Link::Usb;  // plugged, its reports not flowing yet
     }
@@ -343,6 +354,122 @@ void follow_jack(const View& s) {
     remember_audio_devices();
 }
 
+// The settings the menu and the clients change. False for an unknown name.
+bool apply_setting(std::string_view name, bool on) {
+    if (name == "auto_audio_switch") {
+        if (app.settings.auto_audio_switch != on) {
+            app.settings.auto_audio_switch = on;
+            save_settings(app.settings_path, app.settings);
+            app.log.write(on ? "automatic audio switch: on" : "automatic audio switch: off");
+            PostMessageW(app.window, kStatusMessage, 0, 0);  // apply now (or give the defaults back)
+        }
+    } else if (name == "keep_headset_ready") {
+        if (app.settings.keep_headset_ready != on) {
+            app.settings.keep_headset_ready = on;
+            save_settings(app.settings_path, app.settings);
+            app.session->set_keep_headset_ready(on);
+            app.log.write(on ? "keep the headset output ready: on" : "keep the headset output ready: off");
+        }
+    } else if (name == "start_with_windows") {
+        if (autostart_enabled() != on) {
+            set_autostart(on);
+            app.log.write(on ? "start with Windows: on" : "start with Windows: off");
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Requests from the clients (src/ipc/include/pad2link/ipc/message.hpp lists them), UI thread.
+namespace ipc = pad2link::ipc;
+
+ipc::Message settings_reply() {
+    return {{"ok", "1"},
+            {"auto_audio_switch", app.settings.auto_audio_switch ? "1" : "0"},
+            {"keep_headset_ready", app.settings.keep_headset_ready ? "1" : "0"},
+            {"start_with_windows", autostart_enabled() ? "1" : "0"}};
+}
+
+ipc::Message status_reply() {
+    const auto v = current_view();
+    ipc::Message m = {{"ok", "1"}, {"version", pad2link::kVersion}};
+    const auto flag = [&m](const char* key, bool on) { m.emplace_back(key, on ? "1" : "0"); };
+    switch (v.link) {
+        case View::Link::None:
+            m.emplace_back("link", "none");
+            m.emplace_back("state", v.bluetooth == BleSessionStatus::State::Starting  ? "starting"
+                                    : v.bluetooth == BleSessionStatus::State::Stopped ? "stopped"
+                                                                                      : "scanning");
+            return m;
+        case View::Link::Bluetooth:
+            m.emplace_back("link", "bluetooth");
+            break;
+        case View::Link::Usb:
+            m.emplace_back("link", "usb");
+            break;
+    }
+    if (const auto percent = battery_percent(v)) {
+        m.emplace_back("battery", std::to_string(*percent));
+        flag("charging", charging(v));
+    }
+    if (v.headset_state) {
+        m.emplace_back("jack", !proto::headset_connected(*v.headset_state)       ? "none"
+                               : proto::headset_has_microphone(*v.headset_state) ? "headset"
+                                                                                 : "headphones");
+    }
+    flag("audio_switched", app.audio.switched());
+    if (v.link == View::Link::Bluetooth) {
+        m.emplace_back("address", pad2link::session_win::format_address(v.address));
+        flag("attached", v.attached);
+        flag("headset_stream", v.headset_stream);
+        flag("microphone", v.microphone);
+        char number[32];
+        std::snprintf(number, sizeof(number), "%.2f", v.interval_ms);
+        m.emplace_back("connection_interval_ms", number);
+        std::snprintf(number, sizeof(number), "%.0f", v.report_hz);
+        m.emplace_back("report_hz", number);
+    }
+    return m;
+}
+
+ipc::Message answer(const ipc::Message& request) {
+    const auto command = ipc::get(request, "command").value_or("");
+    if (command == "status") {
+        return status_reply();
+    }
+    if (command == "settings") {
+        return settings_reply();
+    }
+    if (command == "set") {
+        const auto name = ipc::get(request, "name").value_or("");
+        const auto value = ipc::get(request, "value").value_or("");
+        if (value != "0" && value != "1") {
+            return {{"ok", "0"}, {"error", "value must be 0 or 1"}};
+        }
+        if (!apply_setting(name, value == "1")) {
+            return {{"ok", "0"}, {"error", "unknown setting: " + name}};
+        }
+        return settings_reply();
+    }
+    return {{"ok", "0"}, {"error", "unknown command: " + command}};
+}
+
+struct IpcExchange {
+    const ipc::Message* request;
+    ipc::Message reply;
+};
+
+// On the pipe's thread: the request goes to the UI thread, which owns the settings.
+ipc::Message on_ipc_request(const ipc::Message& request) {
+    IpcExchange exchange{&request, {}};
+    DWORD_PTR result = 0;
+    if (SendMessageTimeoutW(app.window, kIpcMessage, 0, reinterpret_cast<LPARAM>(&exchange), SMTO_BLOCK, 1000, &result) == 0) {
+        return {{"ok", "0"}, {"error", "the daemon is busy or quitting"}};
+    }
+    return exchange.reply;
+}
+
 void show_menu(int x, int y) {
     const auto s = current_view();
     HMENU menu = CreatePopupMenu();
@@ -392,6 +519,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     break;
             }
             return 0;
+        case kIpcMessage: {
+            auto* exchange = reinterpret_cast<IpcExchange*>(lparam);
+            exchange->reply = answer(*exchange->request);
+            return 0;
+        }
         case kStatusMessage:
         case kAudioMessage: {
             if (message == kStatusMessage) {
@@ -409,25 +541,14 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wparam)) {
-                case kMenuAutostart: {
-                    const bool enable = !autostart_enabled();
-                    set_autostart(enable);
-                    app.log.write(enable ? "start with Windows: on" : "start with Windows: off");
+                case kMenuAutostart:
+                    apply_setting("start_with_windows", !autostart_enabled());
                     break;
-                }
-                case kMenuAudioSwitch: {
-                    app.settings.auto_audio_switch = !app.settings.auto_audio_switch;
-                    save_settings(app.settings_path, app.settings);
-                    app.log.write(app.settings.auto_audio_switch ? "automatic audio switch: on" : "automatic audio switch: off");
-                    PostMessageW(window, kStatusMessage, 0, 0);  // apply now (or give the defaults back)
+                case kMenuAudioSwitch:
+                    apply_setting("auto_audio_switch", !app.settings.auto_audio_switch);
                     break;
-                }
                 case kMenuHeadsetReady:
-                    app.settings.keep_headset_ready = !app.settings.keep_headset_ready;
-                    save_settings(app.settings_path, app.settings);
-                    app.session->set_keep_headset_ready(app.settings.keep_headset_ready);
-                    app.log.write(app.settings.keep_headset_ready ? "keep the headset output ready: on"
-                                                                  : "keep the headset output ready: off");
+                    apply_setting("keep_headset_ready", !app.settings.keep_headset_ready);
                     break;
                 case kMenuLogs:
                     ShellExecuteW(nullptr, L"open", app.log_directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -452,6 +573,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         case WM_ENDSESSION:
             if (wparam) {  // logging off or shutting down: release the controller cleanly
                 app.log.write("Windows session ending");
+                app.ipc.stop();
                 stop_session();
             }
             return 0;
@@ -559,11 +681,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     });
     app.usb_thread = std::thread([] { app.usb_session->run([] { return app.stopping.load(); }); });
 
+    std::string ipc_error;
+    if (app.ipc.start(on_ipc_request, ipc_error)) {
+        const auto name = pad2link::ipc::current_pipe_name();
+        app.log.write("clients: listening on " + std::string(name.begin(), name.end()));
+    } else {
+        app.log.write("clients: no pipe: " + ipc_error);
+    }
+
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    app.ipc.stop();  // the window is gone: pending requests fail at once
     stop_session();
     app.log.write("Pad2Link daemon stopped");
     ReleaseMutex(single);

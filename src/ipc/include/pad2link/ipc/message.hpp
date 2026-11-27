@@ -1,0 +1,51 @@
+// Messages between the daemon and its clients (the UI, `pad2link-cli daemon`), over a named pipe
+// private to the user's Windows session. A message is "key=value" lines ended by an empty line,
+// UTF-8; backslash, line feed and carriage return are escaped in values (\\, \n, \r). Requests
+// carry "command"; replies carry "ok" (1 or 0) and, when 0, "error". Portable, no OS headers.
+//
+// Requests (flags are 0 or 1):
+//   command=status    -> version, link (none|bluetooth|usb);
+//                        no link: state (starting|scanning|stopped);
+//                        a link: battery (percent, when known) and charging, jack
+//                        (none|headphones|headset, when known), audio_switched (Windows' default
+//                        devices are on the controller);
+//                        Bluetooth: address, attached (the virtual controller), headset_stream,
+//                        microphone, connection_interval_ms, report_hz
+//   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows
+//   command=set, name=<a settings key>, value=0|1 -> the new settings
+// Unknown keys are ignored, so that both sides can add some.
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace pad2link::ipc {
+
+using Message = std::vector<std::pair<std::string, std::string>>;  // in order
+
+// Pipe name for a Windows session: "\\.\pipe\Pad2Link.<session id>" (pipe names are machine-wide).
+[[nodiscard]] std::string pipe_name(unsigned long session_id);
+
+[[nodiscard]] std::string encode(const Message& message);
+
+// The first value of `key`.
+[[nodiscard]] std::optional<std::string> get(const Message& message, std::string_view key);
+
+// Reassembles messages from a byte stream received in pieces.
+class Decoder {
+public:
+    void feed(std::string_view bytes);
+    // The next complete message, if any.
+    [[nodiscard]] std::optional<Message> next();
+    // Bytes received and not yet part of a complete message (a peer that never ends one).
+    [[nodiscard]] std::size_t buffered() const { return buffer_.size(); }
+
+private:
+    std::string buffer_;
+};
+
+}  // namespace pad2link::ipc

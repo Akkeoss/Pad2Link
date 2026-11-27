@@ -2,7 +2,7 @@
 find_package(tomlplusplus CONFIG REQUIRED)
 add_executable(pad2link-daemon WIN32 main.cpp autostart.cpp directinput.cpp settings.cpp tray.rc)
 target_include_directories(pad2link-daemon PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(pad2link-daemon PRIVATE pad2link::session_win pad2link::audio_win pad2link::protocol
+target_link_libraries(pad2link-daemon PRIVATE pad2link::session_win pad2link::audio_win pad2link::protocol pad2link::ipc
                                               pad2link::version tomlplusplus::tomlplusplus shell32 ole32)
 pad2link_set_warnings(pad2link-daemon)
 pad2link_add_version_info(pad2link-daemon "Pad2Link (background, notification area)")
