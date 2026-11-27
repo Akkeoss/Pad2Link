@@ -137,6 +137,8 @@ struct UsbipServer::Impl {
     // Isochronous URBs (under `mutex`), completed by `iso_thread`.
     std::vector<PendingIso> iso;
     std::map<std::uint32_t, Clock::time_point> iso_next;  // per endpoint and direction
+    std::map<std::uint32_t, int> iso_traced;              // URBs left to log after a (re)start
+    FrameClock frame_clock;
     Clock::time_point attached_at{};
     std::condition_variable iso_wake;
     std::thread iso_thread;
@@ -159,11 +161,21 @@ struct UsbipServer::Impl {
                           " packets of " + std::to_string(packets.empty() ? 0 : packets.front().length) +
                           " bytes per URB, URB interval " + std::to_string(submit.interval) + ", flags " +
                           std::to_string(submit.transfer_flags);
+                iso_traced[key] = 4;
             }
             const auto start = next;
             next += frame * static_cast<long long>(packets.size());
-            const auto start_frame = static_cast<std::int32_t>(
-                std::chrono::duration_cast<std::chrono::milliseconds>(start - attached_at).count());
+            const auto start_ms = frame_clock
+                                      ? static_cast<long long>(frame_clock()) +
+                                            std::chrono::duration_cast<std::chrono::milliseconds>(start - now).count()
+                                      : std::chrono::duration_cast<std::chrono::milliseconds>(start - attached_at).count();
+            const auto start_frame = static_cast<std::int32_t>(static_cast<std::uint32_t>(start_ms));
+            if (iso_traced[key] > 0) {
+                --iso_traced[key];
+                started += (started.empty() ? "" : "\n") + std::string("  URB ") + std::to_string(submit.seqnum) +
+                           ": host start frame " + std::to_string(submit.start_frame) + ", ours " +
+                           std::to_string(start_frame);
+            }
             iso.push_back({submit.seqnum, submit.endpoint, submit.direction == kDirIn, next, start_frame, std::move(packets)});
             iso_wake.notify_one();
         }
@@ -457,6 +469,11 @@ void UsbipServer::stop() {
     if (impl_->iso_thread.joinable()) {
         impl_->iso_thread.join();
     }
+}
+
+void UsbipServer::set_frame_clock(FrameClock clock) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->frame_clock = std::move(clock);
 }
 
 void UsbipServer::on_log(LogHandler handler) {

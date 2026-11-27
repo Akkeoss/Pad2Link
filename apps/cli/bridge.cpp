@@ -8,6 +8,8 @@
 #include <windows.h>
 #include <timeapi.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -20,6 +22,7 @@
 
 #include "cli_util.hpp"
 #include "pad2link/audio_win/headset_streamer.hpp"
+#include "pad2link/audio_win/microphone_decoder.hpp"
 #include "pad2link/ble_win/ble_transport.hpp"
 #include "pad2link/bridge/bridge.hpp"
 #include "pad2link/bridge/pcm_fifo.hpp"
@@ -104,6 +107,21 @@ int attach_with_usbip(unsigned long port, const std::string& bus_id) {
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return static_cast<int>(code);
+}
+
+// The USB frame number usbip-win2 0.9.8.1 gives Windows' audio driver: the interrupt time in ms
+// (KeQueryInterruptTime / 10 000 in its root hub filter). QueryInterruptTime is the user-mode
+// twin (Windows 10, kernelbase.dll); GetTickCount64 is close enough without it.
+std::uint32_t usbip_win2_frame() {
+    using Query = void(WINAPI*)(PULONGLONG);
+    static const auto query = reinterpret_cast<Query>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "QueryInterruptTime")));
+    if (query) {
+        ULONGLONG time = 0;  // 100 ns units
+        query(&time);
+        return static_cast<std::uint32_t>(time / 10'000);
+    }
+    return static_cast<std::uint32_t>(GetTickCount64());
 }
 
 }  // namespace
@@ -198,12 +216,42 @@ int cmd_bridge_ble(int argc, char** argv) {
             say("headset: " + stream_error);
         }
     });
+    // Microphone: 100-byte Opus packets (only while Windows records from the virtual
+    // microphone) -> 48 kHz mono -> volume -> stereo 16-bit PCM into the virtual device.
+    audio_win::MicrophoneDecoder microphone_decoder;
+    std::atomic<std::size_t> microphone_decoded{0}, microphone_errors{0};
+    std::atomic<int> microphone_peak{0};  // largest decoded sample since the last status line
+    bridge.on_microphone([&](const proto::MicPacket& packet) {
+        std::array<std::int16_t, audio_win::MicrophoneDecoder::kFrameSamples> mono{};
+        if (!microphone_decoder.decode(packet, mono.data())) {
+            ++microphone_errors;
+            return;
+        }
+        ++microphone_decoded;
+        int peak = 0;
+        for (const auto v : mono) {
+            peak = std::max(peak, std::abs(static_cast<int>(v)));
+        }
+        if (peak > microphone_peak) {
+            microphone_peak = peak;
+        }
+        const double gain = device.audio_level(usb_emu::AudioStream::Microphone).gain();
+        std::array<std::uint8_t, mono.size() * 4> pcm{};
+        for (std::size_t i = 0; i < mono.size(); ++i) {
+            const auto bits = static_cast<std::uint16_t>(
+                static_cast<std::int16_t>(std::clamp(mono[i] * gain, -32768.0, 32767.0)));
+            pcm[i * 4] = pcm[i * 4 + 2] = static_cast<std::uint8_t>(bits & 0xFF);  // left = right
+            pcm[i * 4 + 1] = pcm[i * 4 + 3] = static_cast<std::uint8_t>(bits >> 8);
+        }
+        device.push_microphone_audio(pcm);
+    });
     if (!bridge.start(error)) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
     }
     usb_emu::UsbipServer server(device, static_cast<std::uint16_t>(options.port));
     server.on_log(say);
+    server.set_frame_clock(usbip_win2_frame);
     if (!server.start(error)) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -229,7 +277,7 @@ int cmd_bridge_ble(int argc, char** argv) {
     timeBeginPeriod(1);  // isochronous completions every few ms
     say("bridge running (Enter to stop)");
     auto next_status = Clock::now() + std::chrono::seconds(2);
-    std::size_t last_reports = 0;
+    std::size_t last_reports = 0, last_microphone = 0;
     auto last_status = Clock::now();
     while (!stop_requested() && (options.seconds == 0 || elapsed() < options.seconds) && ble->connected()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -259,6 +307,19 @@ int cmd_bridge_ble(int argc, char** argv) {
                               level.mute ? " (muted)" : "", s.iso);
                 say(text);
             }
+            if (b.microphone) {
+                const double per_second = static_cast<double>(b.microphone_packets - last_microphone) /
+                                          std::chrono::duration<double>(now - last_status).count();
+                const auto level = device.audio_level(usb_emu::AudioStream::Microphone);
+                std::snprintf(text, sizeof(text),
+                              "microphone: %.1f packets/s (%.0f %% of 50), %zu half packets lost | decoded %zu, errors %zu, "
+                              "peak %d | volume %.1f dB%s, gain %.2f | USB iso %zu",
+                              per_second, per_second * 2.0, b.microphone_orphans, microphone_decoded.load(),
+                              microphone_errors.load(), microphone_peak.exchange(0), level.volume_db(),
+                              level.mute ? " (MUTED)" : "", level.gain(), s.iso);
+                say(text);
+            }
+            last_microphone = b.microphone_packets;
             last_reports = b.reports;
             last_status = now;
             next_status = now + std::chrono::seconds(2);

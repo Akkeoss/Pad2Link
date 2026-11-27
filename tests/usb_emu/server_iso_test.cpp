@@ -168,6 +168,13 @@ TEST(UsbipServerIso, CompletesAudioUrbsInRealTime) {
     EXPECT_EQ(get32(mic, 24), 384u);
     EXPECT_EQ(mic[48], 0);
 
+    // The start frame follows the host's frame clock when one is given.
+    server.set_frame_clock([] { return 5000u; });
+    client.submit_iso(6, kDirOut, 10, 192);
+    const auto clocked = client.receive(48 + 160);
+    ASSERT_EQ(clocked.size(), 48u + 160u);
+    EXPECT_NEAR(static_cast<double>(get32(clocked, 28)), 5000.0, 30.0);
+
     // Unlinked before its frames are over: RET_UNLINK only.
     client.submit_iso(4, kDirOut, 50, 192);
     client.unlink(5, 4);

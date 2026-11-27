@@ -301,6 +301,7 @@ ControlResult Switch2Device::set_interface(const SetupPacket& setup) {
                 change.emplace(headphones ? AudioStream::Headphones : AudioStream::Microphone, alt == 1);
                 if (!headphones) {
                     microphone_.clear();
+                    microphone_playing_ = false;
                 }
             }
         } else if (alt != 0) {
@@ -411,9 +412,18 @@ std::optional<Switch2Device::Bytes> Switch2Device::take_in(std::uint32_t endpoin
 Switch2Device::Bytes Switch2Device::take_microphone_packet(std::size_t length) {
     std::lock_guard lock(mutex_);
     Bytes packet(length, 0);
-    const std::size_t count = std::min(length, microphone_.size());
-    std::copy(microphone_.begin(), microphone_.begin() + static_cast<std::ptrdiff_t>(count), packet.begin());
-    microphone_.erase(microphone_.begin(), microphone_.begin() + static_cast<std::ptrdiff_t>(count));
+    if (!microphone_playing_) {
+        if (microphone_.size() < kMicrophoneStartBytes) {
+            return packet;
+        }
+        microphone_playing_ = true;
+    }
+    if (microphone_.size() < length) {
+        microphone_playing_ = false;  // underrun: silence until the jitter margin is back
+        return packet;
+    }
+    std::copy(microphone_.begin(), microphone_.begin() + static_cast<std::ptrdiff_t>(length), packet.begin());
+    microphone_.erase(microphone_.begin(), microphone_.begin() + static_cast<std::ptrdiff_t>(length));
     return packet;
 }
 

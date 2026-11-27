@@ -210,11 +210,14 @@ TEST(Switch2Device, CarriesHeadphoneAndMicrophoneAudio) {
 
     device.push_microphone_audio(std::vector<std::uint8_t>(50, 0x22));  // nobody records: dropped
     EXPECT_FALSE(device.control(SetupPacket{0x01, 0x0B, 1, 4, 0}, {}).stall);
-    device.push_microphone_audio(std::vector<std::uint8_t>(100, 0x33));
-    const auto packet = device.take_microphone_packet(192);
-    ASSERT_EQ(packet.size(), 192u);
-    EXPECT_EQ(packet[0], 0x33);
-    EXPECT_EQ(packet[99], 0x33);
-    EXPECT_EQ(packet[100], 0x00);  // silence after the queued audio
+    device.push_microphone_audio(std::vector<std::uint8_t>(20 * 192, 0x33));  // 20 ms: not enough yet
     EXPECT_EQ(device.take_microphone_packet(192), std::vector<std::uint8_t>(192, 0));
+    device.push_microphone_audio(std::vector<std::uint8_t>(20 * 192, 0x44));  // 40 ms queued: plays
+    EXPECT_EQ(device.take_microphone_packet(192), std::vector<std::uint8_t>(192, 0x33));
+    for (int ms = 1; ms < 40; ++ms) {
+        ASSERT_FALSE(device.take_microphone_packet(192).empty());
+    }
+    EXPECT_EQ(device.take_microphone_packet(192), std::vector<std::uint8_t>(192, 0));  // underrun: silence
+    device.push_microphone_audio(std::vector<std::uint8_t>(192, 0x55));
+    EXPECT_EQ(device.take_microphone_packet(192), std::vector<std::uint8_t>(192, 0));  // waits for 40 ms again
 }

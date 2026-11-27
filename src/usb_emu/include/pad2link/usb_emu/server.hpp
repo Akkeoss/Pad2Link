@@ -36,6 +36,14 @@ public:
 
     void on_log(LogHandler handler);
 
+    // Clock of the USB frame numbers (1 ms frames) returned as start_frame of isochronous URBs.
+    // The host's audio driver computes latency = its current frame - start_frame, so both must
+    // run on the same clock: usbip-win2 0.9.8.1 reports the Windows interrupt time in ms
+    // (KeQueryInterruptTime / 10 000). Out of step, Windows' Sound Recorder saved 0-second,
+    // silent recordings (27/11/2026). Default: milliseconds since the client attached.
+    using FrameClock = std::function<std::uint32_t()>;
+    void set_frame_clock(FrameClock clock);
+
     struct Stats {
         std::size_t control = 0;
         std::size_t in_completed = 0;

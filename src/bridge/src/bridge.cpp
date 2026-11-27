@@ -69,6 +69,11 @@ struct Bridge::Impl {
     std::optional<bool> headset_request;  // newest wins: the host opened/closed the headphones
     bool headset_on = false;              // command thread only
     HeadsetHandler headset_handler;
+    std::optional<bool> microphone_request;  // newest wins: the host opened/closed the microphone
+    bool microphone_on = false;              // command thread only
+    bool audio_off = false;  // command thread only: we sent 18/04 00, which silences the microphone too
+    MicrophoneHandler microphone_handler;
+    proto::MicAssembler assembler;  // transport thread, reset before each start
     std::optional<Bytes> rumble_report;  // newest wins
     bool running = false;
     std::thread command_thread;
@@ -233,6 +238,7 @@ struct Bridge::Impl {
                 log("headset: the controller did not accept the sequence, no sound");
                 return;
             }
+            audio_off = false;
             headset_on = true;
             set_headset_stat(true);
             if (handler) {
@@ -245,7 +251,59 @@ struct Bridge::Impl {
         if (handler) {
             handler(false);
         }
-        send_own("18/04 00 (output off)", proto::make_headset_output(bt, false));
+        switch_audio_off_if_unused();
+    }
+
+    // 18/04 00 silences the controller's whole audio, the microphone included (27/11/2026: no
+    // microphone packet after it): sent only once both the headphones and the microphone are
+    // closed, and undone with 18/04 01 when the microphone opens again.
+    void switch_audio_off_if_unused() {
+        if (!headset_on && !microphone_on && !audio_off) {
+            send_own("18/04 00 (audio off)", proto::make_headset_output(proto::Transport::Bluetooth, false));
+            audio_off = true;
+        }
+    }
+
+    void apply_microphone(bool open) {
+        if (open == microphone_on) {
+            return;
+        }
+        if (open) {
+            if (audio_off && send_own("18/04 01 (audio on, for the microphone)",
+                                      proto::make_headset_output(proto::Transport::Bluetooth, true))) {
+                audio_off = false;
+            }
+            assembler = proto::MicAssembler{};
+            const bool ok = controller.set_microphone([this](const proto::HeadsetReport& report) {
+                if (const auto packet = assembler.feed(report)) {
+                    MicrophoneHandler handler;
+                    {
+                        std::lock_guard lock(stats_mutex);
+                        handler = microphone_handler;
+                        ++counters.microphone_packets;
+                        counters.microphone_orphans = assembler.orphans();
+                    }
+                    if (handler) {
+                        handler(*packet);
+                    }
+                }
+            });
+            log(ok ? "microphone: on" : "microphone: not available (" + controller.last_error() + ")");
+            if (!ok) {
+                return;
+            }
+        } else {
+            controller.set_microphone({});
+            log("microphone: off");
+        }
+        microphone_on = open;
+        {
+            std::lock_guard lock(stats_mutex);
+            counters.microphone = open;
+        }
+        if (!open) {
+            switch_audio_off_if_unused();
+        }
     }
 
     void set_headset_stat(bool on) {
@@ -264,7 +322,9 @@ struct Bridge::Impl {
     void command_loop() {
         std::unique_lock lock(mutex);
         while (running) {
-            wake.wait(lock, [this] { return !running || !commands.empty() || headset_request.has_value(); });
+            wake.wait(lock, [this] {
+                return !running || !commands.empty() || headset_request.has_value() || microphone_request.has_value();
+            });
             while (running && !commands.empty()) {
                 Bytes command = std::move(commands.front());
                 commands.pop_front();
@@ -277,6 +337,13 @@ struct Bridge::Impl {
                 headset_request.reset();
                 lock.unlock();
                 apply_headset(open);
+                lock.lock();
+            }
+            if (running && microphone_request) {
+                const bool open = *microphone_request;
+                microphone_request.reset();
+                lock.unlock();
+                apply_microphone(open);
                 lock.lock();
             }
         }
@@ -330,12 +397,9 @@ bool Bridge::start(std::string& error) {
         impl->wake.notify_all();
     });
     impl->device.on_audio_stream([impl](usb_emu::AudioStream stream, bool active) {
-        if (stream != usb_emu::AudioStream::Headphones) {
-            return;
-        }
         {
             std::lock_guard lock(impl->mutex);
-            impl->headset_request = active;
+            (stream == usb_emu::AudioStream::Headphones ? impl->headset_request : impl->microphone_request) = active;
         }
         impl->wake.notify_all();
     });
@@ -368,6 +432,9 @@ void Bridge::stop() {
     if (impl_->headset_on) {  // the command thread is over: tell the app, turn the output off
         impl_->apply_headset(false);
     }
+    if (impl_->microphone_on) {
+        impl_->apply_microphone(false);
+    }
     if (impl_->rumble_thread.joinable()) {
         impl_->rumble_thread.join();
     }
@@ -380,6 +447,11 @@ void Bridge::set_directinput_vertical_axes(bool enabled) { impl_->directinput_ax
 void Bridge::on_headset(HeadsetHandler handler) {
     std::lock_guard lock(impl_->stats_mutex);
     impl_->headset_handler = std::move(handler);
+}
+
+void Bridge::on_microphone(MicrophoneHandler handler) {
+    std::lock_guard lock(impl_->stats_mutex);
+    impl_->microphone_handler = std::move(handler);
 }
 
 void Bridge::on_log(LogHandler handler) {

@@ -1,6 +1,8 @@
 // The bridge between a (fake) Bluetooth controller and the virtual USB device.
 #include <gtest/gtest.h>
 
+#include <atomic>
+
 #include <chrono>
 #include <cstdint>
 #include <mutex>
@@ -55,6 +57,12 @@ public:
     }
     bool start(pad2link::transport::ReportHandler h) override {
         handler = std::move(h);
+        return true;
+    }
+    pad2link::transport::MicrophoneHandler microphone;
+    bool set_microphone(pad2link::transport::MicrophoneHandler h) override {
+        std::lock_guard lock(mutex);
+        microphone = std::move(h);
         return true;
     }
     void stop() override {}
@@ -325,4 +333,62 @@ TEST(Bridge, NoHeadsetStreamWhenTheControllerDoesNotAnswer) {
     EXPECT_FALSE(called);
     EXPECT_EQ(count_sent(f.controller, 0x17, 0x02), 0u);  // stopped at the first refusal
     EXPECT_FALSE(f.bridge.stats().headset);
+}
+
+TEST(Bridge, OpeningTheMicrophoneStreamsItsOpusPackets) {
+    Fixture f;
+    std::atomic<int> packets{0};
+    f.bridge.on_microphone([&](const proto::MicPacket& packet) {
+        if (packet.front() == 0xF8 && packet.back() == 0x11) {
+            ++packets;
+        }
+    });
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 1, 4, 0}, {}).stall);  // microphone alt 1
+    pad2link::transport::MicrophoneHandler microphone;
+    ASSERT_TRUE(wait_for([&] {
+        std::lock_guard lock(f.controller.mutex);
+        microphone = f.controller.microphone;
+        return static_cast<bool>(microphone);
+    }));
+    proto::HeadsetReport first;
+    first.state.headset_state = 0x0F;  // headset with microphone, first chunk
+    first.audio_length = proto::kHeadsetAudioChunkSize;
+    first.audio.fill(0xF8);
+    proto::HeadsetReport second = first;
+    second.state.headset_state = 0x07;
+    second.audio.fill(0x11);
+    microphone(first);
+    microphone(second);
+    EXPECT_EQ(packets.load(), 1);
+    EXPECT_TRUE(f.bridge.stats().microphone);
+    EXPECT_EQ(f.bridge.stats().microphone_packets, 1u);
+
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 0, 4, 0}, {}).stall);  // closed
+    ASSERT_TRUE(wait_for([&] {
+        std::lock_guard lock(f.controller.mutex);
+        return !f.controller.microphone;
+    }));
+    EXPECT_FALSE(f.bridge.stats().microphone);
+}
+
+TEST(Bridge, TheAudioStaysOnWhileTheMicrophoneIsOpen) {
+    // 18/04 00 silences the microphone too: never while it records, and undone when it opens.
+    Fixture f;
+    const auto open = [&](std::uint16_t interface, std::uint16_t alt) {
+        ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, alt, interface, 0}, {}).stall);
+    };
+    open(3, 1);  // headphones: 18/04 01 ...
+    ASSERT_TRUE(wait_for([&] { return f.bridge.stats().headset; }));
+    open(4, 1);  // microphone
+    ASSERT_TRUE(wait_for([&] { return f.bridge.stats().microphone; }));
+    open(3, 0);  // headphones closed while recording: no 18/04 00
+    ASSERT_TRUE(wait_for([&] { return !f.bridge.stats().headset; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(count_sent(f.controller, 0x18, 0x04), 1u);
+    open(4, 0);  // both closed: 18/04 00
+    ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 2; }));
+    open(4, 1);  // the microphone alone after that: 18/04 01 again
+    ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 3; }));
+    std::lock_guard lock(f.controller.mutex);
+    EXPECT_EQ(f.controller.commands.back()[8], 0x01);
 }

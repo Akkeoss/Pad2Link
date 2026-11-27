@@ -61,6 +61,8 @@ public:
     static constexpr std::uint32_t kAudioEndpoint = 3;    // 0x03 OUT headphones, 0x83 IN microphone
     static constexpr std::size_t kAudioBytesPerMs = 192;  // 48 samples x 2 channels x 16 bits
     static constexpr std::size_t kMaxQueuedMicrophone = 100 * kAudioBytesPerMs;  // 100 ms
+    // The microphone arrives in 20 ms blocks: playback starts with 40 ms queued (jitter).
+    static constexpr std::size_t kMicrophoneStartBytes = 40 * kAudioBytesPerMs;
 
     using AudioStreamHandler = std::function<void(AudioStream, bool active)>;
 
@@ -79,8 +81,8 @@ public:
     // or nullopt when nothing is queued.
     [[nodiscard]] std::optional<Bytes> take_in(std::uint32_t endpoint, std::size_t max_length);
 
-    // One isochronous IN packet of the microphone: `length` bytes of queued PCM, silence when
-    // nothing is queued (an isochronous endpoint always answers).
+    // One isochronous IN packet of the microphone: `length` bytes of queued PCM, or silence (an
+    // isochronous endpoint always answers) until kMicrophoneStartBytes are queued again.
     [[nodiscard]] Bytes take_microphone_packet(std::size_t length);
 
     [[nodiscard]] bool audio_active(AudioStream stream) const;
@@ -124,6 +126,7 @@ private:
     std::deque<std::uint8_t> microphone_;
     std::vector<FeatureUnit> feature_units_;
     std::uint8_t headphones_alt_ = 0, microphone_alt_ = 0;
+    bool microphone_playing_ = false;
     HostDataHandler command_handler_;
     HostDataHandler output_report_handler_;
     HostDataHandler headphone_handler_;

@@ -44,7 +44,7 @@ using Characteristic = GattCharacteristic;
 class WinRtBleTransport final : public BleTransport {
 public:
     WinRtBleTransport(BluetoothLEDevice device, GattSession session, InputChannel input)
-        : device_(std::move(device)), session_(std::move(session)), input_channel_(input) {}
+        : device_(std::move(device)), session_(std::move(session)), input_channel_(input), host_channel_(input) {}
 
     ~WinRtBleTransport() override {
         stop();
@@ -219,13 +219,26 @@ public:
             return false;
         }
         std::lock_guard lock(input_mutex_);
-        if (channel == input_channel_) {
-            return true;
+        host_channel_ = channel;
+        return apply_input_locked();
+    }
+
+    // The microphone is in the headset report (...c0f9): report 0x09 with the audio inserted.
+    // With report 0x09 selected, that report replaces the plain one (same notification count)
+    // and is split here; with report 0x05 selected, it is listened to besides (two
+    // notifications per connection event).
+    bool set_microphone(transport::MicrophoneHandler handler) override {
+        std::lock_guard lock(input_mutex_);
+        if (host_channel_ == InputChannel::ProHeadset09 || !input_pro_headset_) {
+            set_error("no headset microphone on this connection (firmware < 2.0.0?)");
+            return false;
         }
-        const bool was_started = static_cast<bool>(input_);
-        stop_input();
-        input_channel_ = channel;
-        return !was_started || start_input();
+        {
+            std::lock_guard mic(microphone_mutex_);
+            microphone_handler_ = std::move(handler);
+            microphone_on_ = static_cast<bool>(microphone_handler_);
+        }
+        return apply_input_locked();
     }
 
     bool start(transport::ReportHandler handler) override {
@@ -498,6 +511,57 @@ private:
         }
     }
 
+    // Sets the subscriptions for host_channel_ and the microphone. Caller holds input_mutex_.
+    bool apply_input_locked() {
+        bool microphone = false;
+        {
+            std::lock_guard mic(microphone_mutex_);
+            microphone = microphone_on_;
+        }
+        const InputChannel wanted =
+            host_channel_ == InputChannel::Pro09 && microphone ? InputChannel::ProHeadset09 : host_channel_;
+        bool ok = true;
+        if (wanted != input_channel_) {
+            const bool was_started = static_cast<bool>(input_);
+            stop_input();
+            input_channel_ = wanted;
+            {
+                std::lock_guard mic(microphone_mutex_);
+                split_headset_ = wanted == InputChannel::ProHeadset09 && host_channel_ == InputChannel::Pro09;
+            }
+            ok = !was_started || start_input();
+        }
+        const bool listener = microphone && host_channel_ == InputChannel::Unified05;
+        if (listener != microphone_listener_) {
+            if (listener) {
+                ok = listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00},
+                            [this](proto::ByteSpan bytes, transport::Clock::time_point) { deliver_microphone(bytes); }) &&
+                     ok;
+            } else {
+                std::lock_guard listening(listen_mutex_);
+                stop_listener_locked(parse_uuid(proto::gatt::kInputProHeadset));
+            }
+            microphone_listener_ = listener;
+        }
+        return ok;
+    }
+
+    // A headset report's audio chunk to the microphone handler.
+    void deliver_microphone(proto::ByteSpan headset_report) {
+        const auto parsed = proto::parse_pro_headset_report(headset_report);
+        if (!parsed) {
+            return;
+        }
+        transport::MicrophoneHandler handler;
+        {
+            std::lock_guard mic(microphone_mutex_);
+            handler = microphone_handler_;
+        }
+        if (handler) {
+            handler(*parsed);
+        }
+    }
+
     // Subscribes to the characteristic of input_channel_. Caller holds input_mutex_.
     bool start_input() {
         auto& input = input_channel_ == InputChannel::Unified05 ? input_unified_
@@ -574,6 +638,30 @@ private:
     void on_input(const GattValueChangedEventArgs& args, std::uint8_t report_id) {
         const auto received_at = transport::Clock::now();
         const auto value = args.CharacteristicValue();
+        bool split = false;
+        if (report_id == 0) {
+            std::lock_guard mic(microphone_mutex_);
+            split = split_headset_;
+        }
+        if (split) {
+            // Headset report for the microphone: the audio goes to the microphone handler, the
+            // rest is report 0x09 again (the 0x34 inserted bytes at 0x0D removed, ID added).
+            const auto bytes = to_bytes(value);
+            deliver_microphone(proto::ByteSpan(bytes.data(), bytes.size()));
+            constexpr std::size_t kInserted = 0x0D, kInsertedSize = 2 + proto::kHeadsetAudioChunkSize;
+            if (bytes.size() < kInserted + kInsertedSize) {
+                return;
+            }
+            std::vector<std::uint8_t> report;
+            report.reserve(bytes.size() + 1 - kInsertedSize);
+            report.push_back(proto::report_id::kPro);
+            report.insert(report.end(), bytes.begin(), bytes.begin() + kInserted);
+            report.insert(report.end(), bytes.begin() + kInserted + kInsertedSize, bytes.end());
+            if (handler_) {
+                handler_(transport::InputReport{proto::ByteSpan(report.data(), report.size()), received_at, false});
+            }
+            return;
+        }
         const std::size_t prefix = report_id != 0 ? 1 : 0;
         std::vector<std::uint8_t> report(value.Length() + prefix);
         if (prefix != 0) {
@@ -590,7 +678,9 @@ private:
 
     BluetoothLEDevice device_;
     GattSession session_;
-    InputChannel input_channel_;
+    InputChannel input_channel_;  // the subscribed one
+    InputChannel host_channel_;   // the report the host selected (0x05 or 0x09)
+    bool microphone_listener_ = false;  // headset report listened to besides report 0x05
     BluetoothLEPreferredConnectionParametersRequest low_latency_request_{nullptr};
 
     Characteristic command_{nullptr};
@@ -627,6 +717,10 @@ private:
 
     std::mutex input_mutex_;  // start/stop/switch of the input subscription
     transport::ReportHandler handler_;
+    std::mutex microphone_mutex_;  // the fields below, read on WinRT threads
+    transport::MicrophoneHandler microphone_handler_;
+    bool microphone_on_ = false;
+    bool split_headset_ = false;  // the headset report stands in for report 0x09
     std::atomic<bool> connected_{false};
 
     mutable std::mutex error_mutex_;

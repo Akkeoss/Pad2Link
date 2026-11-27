@@ -13,6 +13,7 @@
 
 #include "pad2link/protocol/bytes.hpp"
 #include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
 
 namespace pad2link::transport {
@@ -30,6 +31,10 @@ struct InputReport {
 
 // Called on the transport's reader thread: keep it short and never block.
 using ReportHandler = std::function<void(const InputReport&)>;
+
+// Headset microphone, one headset report at a time (its audio chunk; two chunks make one Opus
+// packet, see protocol::MicAssembler). Same thread rules as ReportHandler.
+using MicrophoneHandler = std::function<void(const protocol::HeadsetReport&)>;
 
 inline constexpr unsigned kDefaultCommandTimeoutMs = 1000;
 
@@ -68,6 +73,14 @@ public:
     // Delivers input reports on a background thread until stop() or destruction.
     virtual bool start(ReportHandler handler) = 0;
     virtual void stop() = 0;
+
+    // Starts (non-empty handler) or stops the headset microphone; input reports keep flowing
+    // in the selected format. False when the transport has none (USB: the controller's own
+    // audio interface carries it; firmware < 2.0.0).
+    virtual bool set_microphone(MicrophoneHandler handler) {
+        (void)handler;
+        return false;
+    }
 
     // False once the controller was unplugged or went out of range.
     [[nodiscard]] virtual bool connected() const noexcept = 0;

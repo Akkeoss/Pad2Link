@@ -17,6 +17,10 @@
 //            the command thread between host commands and never answered to the host -> the
 //            app is told to stream (on_headset); closing them stops the stream, then 18/04 00.
 //            The audio itself (PCM from the virtual device -> Opus -> ...2b06) is the app's.
+//   micro    the host opens the virtual microphone (interface 4, alternate setting 1) -> the
+//            transport adds the headset report (microphone on) -> 100-byte Opus packets to the
+//            app (on_microphone), which decodes them into the virtual device. Closed: off again,
+//            so that the radio only carries the microphone while someone records.
 //
 // DirectInput reads report 0x09 through the real HID descriptor (Y and Rz as 0..4095) and
 // expects "up" to be the small values, but the controller sends "up" as the large ones, so both
@@ -35,6 +39,7 @@
 #include <memory>
 #include <string>
 
+#include "pad2link/protocol/headset_audio.hpp"
 #include "pad2link/transport/transport.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
 
@@ -49,6 +54,8 @@ public:
     using LogHandler = std::function<void(const std::string&)>;
     // true: the controller accepted the headset sequence, stream now; false: stop streaming.
     using HeadsetHandler = std::function<void(bool stream)>;
+    // One 100-byte Opus packet (48 kHz mono, 20 ms), on the transport's thread.
+    using MicrophoneHandler = std::function<void(const protocol::MicPacket&)>;
 
     Bridge(transport::Transport& controller, usb_emu::Switch2Device& device);
     ~Bridge();
@@ -62,6 +69,7 @@ public:
     void on_log(LogHandler handler);
     // Called on the command thread. Set before start().
     void on_headset(HeadsetHandler handler);
+    void on_microphone(MicrophoneHandler handler);
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);
     // Vertical axes of report 0x09 in DirectInput's convention (on by default).
@@ -75,7 +83,10 @@ public:
         std::size_t commands_blocked = 0;
         std::size_t commands_unanswered = 0;  // answered from the capture or acknowledged
         std::size_t rumble = 0;
-        bool headset = false;  // the controller's headphone output is on
+        bool headset = false;     // the controller's headphone output is on
+        bool microphone = false;  // the controller's microphone is streamed
+        std::size_t microphone_packets = 0;
+        std::size_t microphone_orphans = 0;  // half packets whose other half was lost
         std::uint8_t report_id = 0;
         bool vertical_axes_corrected = false;  // report 0x09 currently rewritten for DirectInput
     };
