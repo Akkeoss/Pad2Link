@@ -1,0 +1,73 @@
+// A controller over Bluetooth, bridged to the virtual USB controller, for as long as it runs:
+// scan (a controller paired with this PC, or one in SYNC mode), connect, start-up, bridge +
+// USB/IP server + usbip-win2 attach, headset and microphone audio; after a disconnection, scan
+// again. Shared by the daemon and `pad2link-cli bridge`. Windows only.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "pad2link/bridge/bridge.hpp"
+#include "pad2link/usb_emu/server.hpp"
+
+namespace pad2link::session_win {
+
+struct BleSessionOptions {
+    double scan_seconds = 0;  // per scan; 0: until stopped
+    unsigned long port = usb_emu::UsbipServer::kDefaultPort;
+    int player = 1;  // player LEDs, 1..8
+    bool attach = true;  // run usbip-win2's client to attach the virtual controller
+    bool align_others = false;  // ask the other Bluetooth LE links for 15 ms (the mouse may lag)
+    // ThroughputOptimized (15 ms). Unset: only when the link is slower than 10 ms after the
+    // start-up (no fast-link bond with Windows).
+    std::optional<bool> low_latency;
+    bool pro_report = true;  // start on report 0x09 (DirectInput); Steam switches to 0x05
+    bool trace = false;      // log every host command
+    bool raw_y = false;      // keep report 0x09's Nintendo vertical axes for DirectInput too
+    bool reconnect = true;   // scan again after a disconnection
+    bool status_lines = false;  // log detailed statistics every 2 s (CLI)
+};
+
+struct BleSessionStatus {
+    enum class State { Starting, Scanning, Connected, Stopped };
+    State state = State::Starting;
+    std::uint64_t address = 0;  // controller, when connected
+    bool attached = false;      // the virtual controller is attached (Windows sees it)
+    double connection_interval_ms = 0;
+    double report_hz = 0;
+    bridge::Bridge::Stats bridge;  // battery, jack, headset and microphone streams...
+};
+
+[[nodiscard]] std::string format_address(std::uint64_t address);
+
+class BleSession {
+public:
+    using LogHandler = std::function<void(const std::string&)>;
+    using StatusHandler = std::function<void(const BleSessionStatus&)>;
+
+    explicit BleSession(BleSessionOptions options);
+    ~BleSession();
+    BleSession(const BleSession&) = delete;
+    BleSession& operator=(const BleSession&) = delete;
+
+    void on_log(LogHandler handler);
+    // On every state change and every 2 s while connected, on run()'s thread.
+    void on_status(StatusHandler handler);
+
+    // Blocks until `stopping()` is true (polled every 50 ms) or, without reconnect, the first
+    // connection ends or the scan times out. False when it could not even start (no Bluetooth
+    // adapter, no controller found): last_error() says why.
+    bool run(const std::function<bool()>& stopping);
+
+    [[nodiscard]] BleSessionStatus status() const;
+    [[nodiscard]] std::string last_error() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace pad2link::session_win

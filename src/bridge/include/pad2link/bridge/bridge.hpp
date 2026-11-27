@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "pad2link/protocol/headset_audio.hpp"
@@ -50,6 +51,7 @@ public:
     static constexpr std::size_t kUsbReportSize = 64;
     static constexpr unsigned kPrefetchTimeoutMs = 1000;
     static constexpr unsigned kForwardDeadlineMs = 80;  // SDL waits 100 ms for an answer
+    static constexpr unsigned kPowerReadMs = 250;
 
     using LogHandler = std::function<void(const std::string&)>;
     // true: the controller accepted the headset sequence, stream now; false: stop streaming.
@@ -87,6 +89,10 @@ public:
         bool microphone = false;  // the controller's microphone is streamed
         std::size_t microphone_packets = 0;
         std::size_t microphone_orphans = 0;  // half packets whose other half was lost
+        // From the input reports, read at most every kPowerReadMs.
+        std::optional<protocol::PowerInfo> power;  // report 0x09
+        std::optional<std::uint16_t> battery_mv;   // report 0x05
+        std::optional<std::uint8_t> headset_state;  // report 0x09: 0 none, 0x05/0x0D headphones, 0x07/0x0F + mic
         std::uint8_t report_id = 0;
         bool vertical_axes_corrected = false;  // report 0x09 currently rewritten for DirectInput
     };

@@ -1,0 +1,425 @@
+#include "pad2link/session_win/ble_session.hpp"
+
+// clang-format off
+#include <windows.h>
+#include <timeapi.h>
+// clang-format on
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+#include "pad2link/audio_win/headset_streamer.hpp"
+#include "pad2link/audio_win/microphone_decoder.hpp"
+#include "pad2link/ble_win/ble_transport.hpp"
+#include "pad2link/bridge/pcm_fifo.hpp"
+#include "pad2link/protocol/commands.hpp"
+#include "pad2link/protocol/ids.hpp"
+#include "pad2link/transport/setup.hpp"
+#include "pad2link/usb_emu/switch2_device.hpp"
+
+namespace pad2link::session_win {
+
+namespace proto = pad2link::protocol;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+namespace {
+
+// Runs usbip-win2's client to attach the virtual controller. Returns its exit code (0 = ok,
+// -1 = usbip-win2 not installed).
+int attach_with_usbip(unsigned long port, const std::string& bus_id) {
+    wchar_t program_files[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"ProgramFiles", program_files, MAX_PATH) == 0) {
+        wcscpy_s(program_files, L"C:\\Program Files");
+    }
+    const std::wstring exe = std::wstring(program_files) + L"\\USBip\\usbip.exe";
+    std::wstring command = L"\"" + exe + L"\" --tcp-port " + std::to_wstring(port) + L" attach -r 127.0.0.1 -b " +
+                           std::wstring(bus_id.begin(), bus_id.end()) + L" --once --receive-mode low-latency";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                        &startup, &process)) {
+        return -1;
+    }
+    WaitForSingleObject(process.hProcess, 180000);
+    DWORD code = 1;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return static_cast<int>(code);
+}
+
+// The USB frame number usbip-win2 0.9.8.1 gives Windows' audio driver: the interrupt time in ms
+// (KeQueryInterruptTime / 10 000 in its root hub filter). QueryInterruptTime is the user-mode
+// twin (Windows 10, kernelbase.dll); GetTickCount64 is close enough without it.
+std::uint32_t usbip_win2_frame() {
+    using Query = void(WINAPI*)(PULONGLONG);
+    static const auto query = reinterpret_cast<Query>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "QueryInterruptTime")));
+    if (query) {
+        ULONGLONG time = 0;  // 100 ns units
+        query(&time);
+        return static_cast<std::uint32_t>(time / 10'000);
+    }
+    return static_cast<std::uint32_t>(GetTickCount64());
+}
+
+}  // namespace
+
+std::string format_address(std::uint64_t address) {
+    char text[18];
+    std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X", static_cast<unsigned>((address >> 40) & 0xFF),
+                  static_cast<unsigned>((address >> 32) & 0xFF), static_cast<unsigned>((address >> 24) & 0xFF),
+                  static_cast<unsigned>((address >> 16) & 0xFF), static_cast<unsigned>((address >> 8) & 0xFF),
+                  static_cast<unsigned>(address & 0xFF));
+    return text;
+}
+
+struct BleSession::Impl {
+    explicit Impl(BleSessionOptions o) : options(o) {}
+
+    const BleSessionOptions options;
+    mutable std::mutex mutex;  // status, error, handlers
+    BleSessionStatus current;
+    std::string error;
+    LogHandler log_handler;
+    StatusHandler status_handler;
+
+    void log(const std::string& message) {
+        LogHandler handler;
+        {
+            std::lock_guard lock(mutex);
+            handler = log_handler;
+        }
+        if (handler) {
+            handler(message);
+        }
+    }
+
+    void publish(const std::function<void(BleSessionStatus&)>& change) {
+        BleSessionStatus copy;
+        StatusHandler handler;
+        {
+            std::lock_guard lock(mutex);
+            change(current);
+            copy = current;
+            handler = status_handler;
+        }
+        if (handler) {
+            handler(copy);
+        }
+    }
+
+    void fail(const std::string& message) {
+        {
+            std::lock_guard lock(mutex);
+            error = message;
+        }
+        log("error: " + message);
+    }
+
+    enum class End { Stopped, Disconnected, Failed };
+
+    // One connection, from the connection to its end.
+    End connect_once(std::uint64_t address, const std::function<bool()>& stopping) {
+        std::string why;
+        auto ble = ble_win::connect_ble_transport(
+            address, options.pro_report ? ble_win::InputChannel::Pro09 : ble_win::InputChannel::Unified05, why);
+        if (!ble) {
+            fail(why);
+            return End::Failed;
+        }
+        log("controller " + format_address(address) + " connected over Bluetooth");
+        const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(options.player, 1, 8) - 1)];
+        const auto init = transport::initialize_ble(*ble, pattern);
+        log("Bluetooth start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) + " commands answered");
+        const double interval = ble->connection_interval_ms().value_or(0);
+        if (options.low_latency.value_or(interval > 10.0)) {
+            ble->request_low_latency();
+            log("asked Windows for ThroughputOptimized (15 ms)");
+        }
+        std::unique_ptr<ble_win::LinkAlignment> alignment;
+        if (options.align_others) {
+            alignment = ble_win::align_other_links(address, why);
+        }
+
+        usb_emu::Switch2Device device;
+        bridge::Bridge bridge(*ble, device);
+        bridge.on_log([this](const std::string& m) { log(m); });
+        bridge.set_trace(options.trace);
+        bridge.set_directinput_vertical_axes(!options.raw_y);
+
+        // Headphones: the host's PCM (one 192-byte packet per ms) -> FIFO -> software volume ->
+        // Opus -> ...2b06, while the host plays on them (the bridge sends the headset sequence).
+        bridge::PcmFifo headphones;
+        device.on_headphone_audio([&headphones](proto::ByteSpan pcm) { headphones.push(pcm); });
+        audio_win::HeadsetStreamer streamer;
+        const auto read_headphones = [&headphones, &device](std::int16_t* pcm) {
+            if (!headphones.read_frame(pcm)) {
+                return false;
+            }
+            const double gain = device.audio_level(usb_emu::AudioStream::Headphones).gain();
+            if (gain < 0.999) {
+                for (std::size_t i = 0; i < bridge::PcmFifo::kFramePairs * 2; ++i) {
+                    pcm[i] = static_cast<std::int16_t>(pcm[i] * gain);
+                }
+            }
+            return true;
+        };
+        bridge.on_headset([&](bool stream) {
+            if (!stream) {
+                streamer.stop();
+                log("headset: stream stopped");
+                return;
+            }
+            headphones.clear();
+            std::string stream_error;
+            if (streamer.start(
+                    [&ble](proto::ByteSpan half) { return ble->write_characteristic(proto::gatt::kHeadsetOutput, half); },
+                    read_headphones, stream_error)) {
+                log("headset: streaming what Windows plays on the controller's headphones");
+            } else {
+                log("headset: " + stream_error);
+            }
+        });
+
+        // Microphone: 100-byte Opus packets (only while Windows records from the virtual
+        // microphone) -> 48 kHz mono -> volume -> stereo 16-bit PCM into the virtual device.
+        audio_win::MicrophoneDecoder microphone_decoder;
+        std::atomic<std::size_t> microphone_decoded{0}, microphone_errors{0};
+        std::atomic<int> microphone_peak{0};  // largest decoded sample since the last status line
+        bridge.on_microphone([&](const proto::MicPacket& packet) {
+            std::array<std::int16_t, audio_win::MicrophoneDecoder::kFrameSamples> mono{};
+            if (!microphone_decoder.decode(packet, mono.data())) {
+                ++microphone_errors;
+                return;
+            }
+            ++microphone_decoded;
+            int peak = 0;
+            for (const auto v : mono) {
+                peak = std::max(peak, std::abs(static_cast<int>(v)));
+            }
+            if (peak > microphone_peak) {
+                microphone_peak = peak;
+            }
+            const double gain = device.audio_level(usb_emu::AudioStream::Microphone).gain();
+            std::array<std::uint8_t, mono.size() * 4> pcm{};
+            for (std::size_t i = 0; i < mono.size(); ++i) {
+                const auto bits = static_cast<std::uint16_t>(
+                    static_cast<std::int16_t>(std::clamp(mono[i] * gain, -32768.0, 32767.0)));
+                pcm[i * 4] = pcm[i * 4 + 2] = static_cast<std::uint8_t>(bits & 0xFF);  // left = right
+                pcm[i * 4 + 1] = pcm[i * 4 + 3] = static_cast<std::uint8_t>(bits >> 8);
+            }
+            device.push_microphone_audio(pcm);
+        });
+        if (!bridge.start(why)) {
+            fail(why);
+            return End::Failed;
+        }
+        usb_emu::UsbipServer server(device, static_cast<std::uint16_t>(options.port));
+        server.on_log([this](const std::string& m) { log(m); });
+        server.set_frame_clock(usbip_win2_frame);
+        if (!server.start(why)) {
+            fail(why);
+            bridge.stop();
+            return End::Failed;
+        }
+        log("virtual controller exported on 127.0.0.1:" + std::to_string(options.port));
+        const double final_interval = ble->connection_interval_ms().value_or(0);
+        {
+            char text[64];
+            std::snprintf(text, sizeof(text), "Bluetooth connection interval %.2f ms", final_interval);
+            log(text);
+        }
+        publish([&](BleSessionStatus& s) {
+            s.state = BleSessionStatus::State::Connected;
+            s.address = address;
+            s.attached = false;
+            s.connection_interval_ms = final_interval;
+            s.report_hz = 0;
+            s.bridge = bridge.stats();
+        });
+
+        std::thread attacher;
+        if (options.attach) {
+            attacher = std::thread([&] {
+                const int code = attach_with_usbip(options.port, device.exported().bus_id);
+                log(code == 0    ? "usbip-win2: virtual controller attached"
+                    : code == -1 ? "usbip-win2 not found (C:\\Program Files\\USBip\\usbip.exe): attach it by hand"
+                                 : "usbip-win2 attach failed (exit code " + std::to_string(code) + ")");
+            });
+        }
+
+        timeBeginPeriod(1);  // isochronous completions every few ms
+        auto next_status = Clock::now() + 2s;
+        std::size_t last_reports = 0, last_microphone = 0;
+        auto last_status = Clock::now();
+        // The controller streams input reports continuously (about 133/s): a silence of
+        // kSilence means it was switched off or went out of range, well before Windows notices.
+        constexpr auto kSilence = 1s;
+        std::size_t watched_reports = 0;
+        auto reports_moved = Clock::now();
+        End end = End::Stopped;
+        while (true) {
+            if (stopping()) {
+                end = End::Stopped;
+                break;
+            }
+            if (!ble->connected()) {
+                end = End::Disconnected;
+                break;
+            }
+            std::this_thread::sleep_for(50ms);
+            const auto now = Clock::now();
+            const auto reports = bridge.stats().reports;
+            if (reports != watched_reports) {
+                watched_reports = reports;
+                reports_moved = now;
+            } else if (reports > 0 && now - reports_moved > kSilence) {
+                log("no input report for 1 s: the controller was switched off or went out of range");
+                end = End::Disconnected;
+                break;
+            }
+            if (now < next_status) {
+                continue;
+            }
+            const auto b = bridge.stats();
+            const auto s = server.stats();
+            const double seconds = std::chrono::duration<double>(now - last_status).count();
+            const double hz = static_cast<double>(b.reports - last_reports) / seconds;
+            publish([&](BleSessionStatus& st) {
+                st.attached = server.client_attached();
+                st.report_hz = hz;
+                st.bridge = b;
+            });
+            if (options.status_lines) {
+                char text[320];
+                std::snprintf(text, sizeof(text),
+                              "%.1f Hz report 0x%02X%s | commands fwd %zu, cache %zu, local %zu, blocked %zu, fallback %zu | "
+                              "rumble %zu | USB IN %zu%s",
+                              hz, b.report_id, b.vertical_axes_corrected ? " (Y for DirectInput)" : "", b.commands_forwarded,
+                              b.commands_cached, b.commands_local, b.commands_blocked, b.commands_unanswered, b.rumble,
+                              s.in_completed, server.client_attached() ? "" : " (not attached)");
+                log(text);
+                if (b.headset) {
+                    const auto a = streamer.stats();
+                    const auto level = device.audio_level(usb_emu::AudioStream::Headphones);
+                    std::snprintf(text, sizeof(text),
+                                  "headset: audio %llu, idle %llu, write errors %llu, late %llu | FIFO %.0f ms, underruns %llu, "
+                                  "dropped %llu ms | volume %.1f dB%s | USB iso %zu",
+                                  static_cast<unsigned long long>(a.audio), static_cast<unsigned long long>(a.idle),
+                                  static_cast<unsigned long long>(a.write_errors), static_cast<unsigned long long>(a.late),
+                                  headphones.buffered_ms(), static_cast<unsigned long long>(headphones.underruns()),
+                                  static_cast<unsigned long long>(headphones.dropped_ms()), level.volume_db(),
+                                  level.mute ? " (muted)" : "", s.iso);
+                    log(text);
+                }
+                if (b.microphone) {
+                    const double per_second = static_cast<double>(b.microphone_packets - last_microphone) / seconds;
+                    const auto level = device.audio_level(usb_emu::AudioStream::Microphone);
+                    std::snprintf(text, sizeof(text),
+                                  "microphone: %.1f packets/s (%.0f %% of 50), %zu half packets lost | decoded %zu, "
+                                  "errors %zu, peak %d | volume %.1f dB%s, gain %.2f | USB iso %zu",
+                                  per_second, per_second * 2.0, b.microphone_orphans, microphone_decoded.load(),
+                                  microphone_errors.load(), microphone_peak.exchange(0), level.volume_db(),
+                                  level.mute ? " (MUTED)" : "", level.gain(), s.iso);
+                    log(text);
+                }
+            }
+            last_microphone = b.microphone_packets;
+            last_reports = b.reports;
+            last_status = now;
+            next_status = now + 2s;
+        }
+        if (end == End::Disconnected) {
+            ble->abandon();  // no more GATT call to wait for: each would take seconds
+            log("controller disconnected: " + ble->last_error());
+            server.stop();  // Windows sees the virtual controller unplugged at once
+        }
+        bridge.stop();  // stops the headset stream too
+        server.stop();  // usbip-win2 sees the connection close and detaches the virtual controller
+        timeEndPeriod(1);
+        if (attacher.joinable()) {
+            attacher.join();
+        }
+        alignment.reset();
+        return end;
+    }
+};
+
+BleSession::BleSession(BleSessionOptions options) : impl_(std::make_unique<Impl>(options)) {}
+
+BleSession::~BleSession() = default;
+
+void BleSession::on_log(LogHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->log_handler = std::move(handler);
+}
+
+void BleSession::on_status(StatusHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->status_handler = std::move(handler);
+}
+
+bool BleSession::run(const std::function<bool()>& stopping) {
+    auto& d = *impl_;
+    std::string why;
+    const auto adapter = ble_win::default_adapter(why);
+    if (!adapter) {
+        d.fail(why);
+        d.publish([](BleSessionStatus& s) { s.state = BleSessionStatus::State::Stopped; });
+        return false;
+    }
+    bool connected_once = false;
+    while (!stopping()) {
+        d.publish([](BleSessionStatus& s) {
+            s = BleSessionStatus{};
+            s.state = BleSessionStatus::State::Scanning;
+        });
+        d.log("scanning: press any button on a paired controller, or its SYNC button");
+        // Long scans in slices, so that stopping() is honoured.
+        const auto timeout = d.options.scan_seconds > 0 ? std::chrono::milliseconds(static_cast<long long>(d.options.scan_seconds * 1000))
+                                                        : std::chrono::milliseconds(std::chrono::hours(24 * 365));
+        const auto found = ble_win::scan_for_controller(timeout, adapter->address, why, stopping);
+        if (!found) {
+            if (stopping()) {
+                break;
+            }
+            d.fail(why);
+            if (!d.options.reconnect || d.options.scan_seconds > 0) {
+                d.publish([](BleSessionStatus& s) { s.state = BleSessionStatus::State::Stopped; });
+                return connected_once;
+            }
+            std::this_thread::sleep_for(1s);
+            continue;
+        }
+        connected_once = true;
+        const auto end = d.connect_once(found->address, stopping);
+        if (end == Impl::End::Stopped || !d.options.reconnect) {
+            break;
+        }
+        if (end == Impl::End::Failed) {
+            std::this_thread::sleep_for(2s);  // e.g. the port still in use: try again shortly
+        }
+    }
+    d.publish([](BleSessionStatus& s) { s.state = BleSessionStatus::State::Stopped; });
+    return true;
+}
+
+BleSessionStatus BleSession::status() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->current;
+}
+
+std::string BleSession::last_error() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->error;
+}
+
+}  // namespace pad2link::session_win

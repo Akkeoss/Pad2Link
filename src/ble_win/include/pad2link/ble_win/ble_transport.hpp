@@ -135,6 +135,11 @@ public:
     // Current connection interval in milliseconds, if Windows exposes it.
     [[nodiscard]] virtual std::optional<double> connection_interval_ms() = 0;
 
+    // The controller is gone (no input report for a while: switched off or out of range) while
+    // Windows may not know yet. From now on connected() is false and every operation fails at
+    // once, instead of each GATT call waiting for its timeout (about 7.7 s, 27/11/2026).
+    virtual void abandon() = 0;
+
     // Diagnostics: subscribes to a notifying characteristic of the controller service, besides
     // the input channel; several may be listened to at once (listening again to the same one
     // replaces its handler). `report_rate`, when set, is first written to its

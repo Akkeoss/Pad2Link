@@ -64,6 +64,12 @@ struct PowerInfo {
     bool external_power = false;
 };
 
+// Battery charge estimates, in percent. From the 0..9 level of report 0x09 (steps of about 11 %),
+// or from the cell voltage of report 0x05 (typical Li-ion discharge curve, 3.30 V empty, 4.20 V
+// full; approximate, and high while charging).
+[[nodiscard]] std::uint8_t battery_percent_from_level(std::uint8_t level) noexcept;
+[[nodiscard]] std::uint8_t battery_percent_from_mv(std::uint16_t millivolts) noexcept;
+
 struct ImuRaw {
     std::uint32_t timestamp_us = 0;
     std::array<std::int16_t, 3> accel{};  // +-8 G full scale (raw axis order of the report)

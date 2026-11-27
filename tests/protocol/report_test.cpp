@@ -139,3 +139,14 @@ TEST(Buttons, Names) {
     EXPECT_STREQ(button_name(button::kCapture), "Capture");
     EXPECT_STREQ(button_name(0), "?");
 }
+
+TEST(Battery, PercentFromLevelAndVoltage) {
+    EXPECT_EQ(battery_percent_from_level(0), 0);
+    EXPECT_EQ(battery_percent_from_level(9), 100);
+    EXPECT_EQ(battery_percent_from_level(6), 67);
+    EXPECT_EQ(battery_percent_from_level(15), 100);  // 4-bit field: clamped
+    EXPECT_EQ(battery_percent_from_mv(3000), 0);
+    EXPECT_EQ(battery_percent_from_mv(3800), 50);
+    EXPECT_EQ(battery_percent_from_mv(3850), 57);  // between 3.80 V (50 %) and 3.90 V (65 %)
+    EXPECT_EQ(battery_percent_from_mv(4250), 100);
+}

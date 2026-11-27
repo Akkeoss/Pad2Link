@@ -392,3 +392,31 @@ TEST(Bridge, TheAudioStaysOnWhileTheMicrophoneIsOpen) {
     std::lock_guard lock(f.controller.mutex);
     EXPECT_EQ(f.controller.commands.back()[8], 0x01);
 }
+
+TEST(Bridge, ReadsTheBatteryAndJackFromTheReports) {
+    Fixture f;
+    const auto now = pad2link::transport::Clock::now();
+    Bytes pro(64, 0);
+    pro[0] = 0x09;
+    pro[2] = (6 << 2) | 0x02;  // level 6, charging
+    pro[1 + 0x0D] = 0x0F;      // headset with microphone
+    f.controller.handler(pad2link::transport::InputReport{pro, now});
+    auto s = f.bridge.stats();
+    ASSERT_TRUE(s.power.has_value());
+    EXPECT_EQ(s.power->battery_level, 6);
+    EXPECT_TRUE(s.power->charging);
+    EXPECT_EQ(s.headset_state, 0x0F);
+
+    pro[2] = 2 << 2;  // within kPowerReadMs: not read again
+    f.controller.handler(pad2link::transport::InputReport{pro, now + std::chrono::milliseconds(10)});
+    EXPECT_EQ(f.bridge.stats().power->battery_level, 6);
+
+    Bytes unified(64, 0);
+    unified[0] = 0x05;
+    unified[1 + 0x1F] = 0xD8;  // 3800 mV
+    unified[1 + 0x20] = 0x0E;
+    f.controller.handler(pad2link::transport::InputReport{unified, now + std::chrono::milliseconds(300)});
+    s = f.bridge.stats();
+    ASSERT_TRUE(s.battery_mv.has_value());
+    EXPECT_EQ(*s.battery_mv, 3800);
+}

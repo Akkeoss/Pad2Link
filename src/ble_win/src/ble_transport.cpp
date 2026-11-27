@@ -257,6 +257,12 @@ public:
 
     bool connected() const noexcept override { return connected_.load(); }
 
+    void abandon() override {
+        abandoned_ = true;
+        connected_ = false;
+        set_error("controller gone (no input report)");
+    }
+
     std::string last_error() const override {
         std::lock_guard lock(error_mutex_);
         return error_;
@@ -343,6 +349,10 @@ public:
     }
 
     bool write_characteristic(std::string_view uuid, proto::ByteSpan data, bool with_response) override {
+        if (abandoned_) {
+            set_error("characteristic write: controller gone");
+            return false;
+        }
         const auto wanted = parse_uuid(uuid);
         // ...b380 carries its command header right after the report ID (report-scan,
         // 25/11/2026): allowed only with that header all zero, i.e. without any command.
@@ -471,6 +481,10 @@ private:
     }
 
     bool write(const Characteristic& characteristic, const std::uint8_t* data, std::size_t size, const char* what) {
+        if (abandoned_) {
+            set_error(std::string(what) + ": controller gone");
+            return false;
+        }
         try {
             std::lock_guard lock(write_mutex_);
             const auto result = characteristic
@@ -609,9 +623,11 @@ private:
         }
         try {
             it->characteristic.ValueChanged(it->token);
-            it->characteristic
-                .WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue::None)
-                .get();
+            if (!abandoned_) {
+                it->characteristic
+                    .WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue::None)
+                    .get();
+            }
         } catch (const winrt::hresult_error&) {
             // Disconnected: nothing to switch off.
         }
@@ -625,9 +641,11 @@ private:
         }
         try {
             input_.ValueChanged(input_token_);
-            input_.WriteClientCharacteristicConfigurationDescriptorAsync(
-                      GattClientCharacteristicConfigurationDescriptorValue::None)
-                .get();
+            if (!abandoned_) {  // a dead link would hold this call for seconds
+                input_.WriteClientCharacteristicConfigurationDescriptorAsync(
+                          GattClientCharacteristicConfigurationDescriptorValue::None)
+                    .get();
+            }
         } catch (const winrt::hresult_error&) {
             // Disconnected: nothing to switch off.
         }
@@ -722,6 +740,7 @@ private:
     bool microphone_on_ = false;
     bool split_headset_ = false;  // the headset report stands in for report 0x09
     std::atomic<bool> connected_{false};
+    std::atomic<bool> abandoned_{false};
 
     mutable std::mutex error_mutex_;
     std::string error_;

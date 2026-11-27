@@ -28,6 +28,17 @@ function(pad2link_set_warnings target)
 endfunction()
 
 # Embed the application icon in a Windows executable (no-op elsewhere).
+# Windows version resource (Properties > Details) from the project version.
+function(pad2link_add_version_info target description)
+    if(WIN32)
+        set(PAD2LINK_TARGET "${target}")
+        set(PAD2LINK_FILE_DESCRIPTION "${description}")
+        set(rc "${PROJECT_BINARY_DIR}/generated/version-info-${target}.rc")
+        configure_file("${PROJECT_SOURCE_DIR}/cmake/version-info.rc.in" "${rc}" @ONLY)
+        target_sources(${target} PRIVATE "${rc}")
+    endif()
+endfunction()
+
 function(pad2link_add_app_icon target)
     if(WIN32)
         target_sources(${target} PRIVATE "${PROJECT_BINARY_DIR}/generated/app-icon.rc")

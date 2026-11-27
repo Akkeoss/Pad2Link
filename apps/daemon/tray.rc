@@ -1,0 +1,14 @@
+// Notification area icons (tools/branding/build_icons.py). "dark" = white glyph for a dark
+// taskbar, "light" = dark glyph for a light one.
+#include "tray_ids.hpp"
+
+// The application icon is here too (not app-icon.rc): two resource files would both number their
+// icon images from 1. Explorer shows the icon group with the lowest ID, hence ID 1.
+1 ICON "../../assets/branding/app.ico"
+
+IDI_TRAY_DISCONNECTED_DARK  ICON "../../assets/branding/tray/tray-disconnected-dark.ico"
+IDI_TRAY_DISCONNECTED_LIGHT ICON "../../assets/branding/tray/tray-disconnected-light.ico"
+IDI_TRAY_BLUETOOTH_DARK     ICON "../../assets/branding/tray/tray-bluetooth-dark.ico"
+IDI_TRAY_BLUETOOTH_LIGHT    ICON "../../assets/branding/tray/tray-bluetooth-light.ico"
+IDI_TRAY_BATTERY_LOW_DARK   ICON "../../assets/branding/tray/tray-battery-low-dark.ico"
+IDI_TRAY_BATTERY_LOW_LIGHT  ICON "../../assets/branding/tray/tray-battery-low-light.ico"

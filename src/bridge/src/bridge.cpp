@@ -16,6 +16,7 @@
 
 #include "pad2link/protocol/command.hpp"
 #include "pad2link/protocol/commands.hpp"
+#include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/ids.hpp"
 #include "pad2link/protocol/safety.hpp"
 #include "pad2link/usb_emu/canned.hpp"
@@ -107,7 +108,29 @@ struct Bridge::Impl {
         ++(counters.*field);
     }
 
+    // Battery and jack state, read from the input reports at most every kPowerReadMs
+    // (transport thread only).
+    transport::Clock::time_point last_power_read{};
+
+    void read_power(const transport::InputReport& report) {
+        if (report.received - last_power_read < std::chrono::milliseconds(kPowerReadMs)) {
+            return;
+        }
+        last_power_read = report.received;
+        if (const auto state = proto::parse_usb_report(report.bytes)) {
+            std::lock_guard lock(stats_mutex);
+            if (state->power) {
+                counters.power = state->power;
+                counters.headset_state = state->headset_state;
+            }
+            if (state->battery_mv) {
+                counters.battery_mv = state->battery_mv;
+            }
+        }
+    }
+
     void on_input(const transport::InputReport& report) {
+        read_power(report);
         std::array<std::uint8_t, kUsbReportSize> usb{};  // HID reports are exactly 64 bytes
         std::copy_n(report.bytes.begin(), std::min(report.bytes.size(), usb.size()), usb.begin());
         if (usb[0] == proto::report_id::kPro && directinput_axes && !sdl_reads_pro_report) {
@@ -215,6 +238,9 @@ struct Bridge::Impl {
 
     // The console's headset sequence (or 18/04 00), on the command thread. The answers stay here.
     bool send_own(const char* what, const proto::CommandBuffer& request) {
+        if (!controller.connected()) {
+            return false;  // gone: nothing to switch, and no timeout to wait for
+        }
         const auto response = controller.command(request.view(), kPrefetchTimeoutMs);
         log(std::string("headset ") + what + (response ? ": ok" : ": no answer"));
         return response.has_value();

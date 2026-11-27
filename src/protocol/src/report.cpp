@@ -1,6 +1,7 @@
 #include "pad2link/protocol/report.hpp"
 
 #include <algorithm>
+#include <array>
 
 #include "pad2link/protocol/ids.hpp"
 
@@ -121,6 +122,36 @@ std::optional<InputState> parse_pro_report(ByteSpan data, Framing framing) noexc
         std::copy(motion.begin(), motion.end(), s.motion.begin());
     }
     return s;
+}
+
+std::uint8_t battery_percent_from_level(std::uint8_t level) noexcept {
+    return static_cast<std::uint8_t>((std::min<unsigned>(level, 9) * 100 + 4) / 9);
+}
+
+std::uint8_t battery_percent_from_mv(std::uint16_t millivolts) noexcept {
+    // (mV, %) points of a typical single-cell Li-ion discharge curve.
+    constexpr std::array<std::array<std::uint16_t, 2>, 11> kCurve = {{{3300, 0},
+                                                                      {3400, 5},
+                                                                      {3550, 10},
+                                                                      {3650, 20},
+                                                                      {3700, 30},
+                                                                      {3750, 40},
+                                                                      {3800, 50},
+                                                                      {3900, 65},
+                                                                      {4000, 80},
+                                                                      {4100, 90},
+                                                                      {4200, 100}}};
+    if (millivolts <= kCurve.front()[0]) {
+        return 0;
+    }
+    for (std::size_t i = 1; i < kCurve.size(); ++i) {
+        if (millivolts <= kCurve[i][0]) {
+            const auto [v0, p0] = kCurve[i - 1];
+            const auto [v1, p1] = kCurve[i];
+            return static_cast<std::uint8_t>(p0 + (static_cast<unsigned>(millivolts - v0) * (p1 - p0)) / (v1 - v0));
+        }
+    }
+    return 100;
 }
 
 std::optional<InputState> parse_unified_report(ByteSpan data, Framing framing) noexcept {
