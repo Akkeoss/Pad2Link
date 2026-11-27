@@ -12,6 +12,7 @@ OUTPUT over Bluetooth, each one carrying a tone at its own frequency.
     python3 tools/audio/headset_probe_plan.py --audio-cmd 17 03 [payload] build/session/inbox/z-17-03.plan
     python3 tools/audio/headset_probe_plan.py --lc3 2b06 build/session/inbox/lc3-2b06.plan
     PAD2LINK_LC3=/path/to/liblc3.so python3 tools/audio/headset_probe_plan.py --lc3plus 2b06 OUT.plan
+    python3 tools/audio/headset_probe_plan.py --console build/session/inbox/a-console.plan
 
 The headset's microphone hears its own earpiece: while the plan plays, `headset-probe` records
 the microphone, and tools/audio/headset_probe_analyze.py looks for each variant's frequency.
@@ -55,6 +56,12 @@ header). A session plan with the console audio setup.
 stereo (one channel per write with states 0F/07, or both channels in one write), 40 to 60
 bytes. Needs a liblc3 built with LC3plus (current google/liblc3; Ubuntu's 1.0.4 has only
 7.5 and 10 ms): point PAD2LINK_LC3 to it.
+
+--console OUT: the console's own headset stream, as described by PicoSwitch2, BetterJoy2 and
+switch2-pico from decrypted console captures: commands 18/04 01, 18/03 07, 17/02, then 48 kHz
+stereo CELT Opus, 96 kbit/s CBR, 240-byte packets (TOC 0xFC), each split into 00 04 78 + 120
+bytes and 00 02 78 + 120 bytes on 2b06, 5 ms apart; 8 idle packets first. Four quiet tones:
+440 Hz and 1000 Hz on both channels, 660 Hz left only, 880 Hz right only.
 """
 
 from __future__ import annotations
@@ -196,8 +203,10 @@ def pcm_payloads(kind: str, milliseconds: int) -> list[bytes]:
     return blocks
 
 
-def opus_frames(channels: int, frame: int, bitrate: int, frequency: float, milliseconds: int) -> list[bytes]:
-    """CBR CELT fullband frames of `frame` samples; size = bitrate * duration / 8."""
+def opus_frames(channels: int, frame: int, bitrate: int, frequency: float, milliseconds: int,
+                gains: tuple[float, ...] = (0.5, 0.5)) -> list[bytes]:
+    """CBR CELT fullband frames of `frame` samples; size = bitrate * duration / 8. `gains` is the
+    tone amplitude of each channel (fraction of full scale)."""
     lib, enc = encoder(channels, frame, bitrate)
     pcm = (ctypes.c_int16 * (frame * channels))()
     out = ctypes.create_string_buffer(1500)
@@ -208,9 +217,9 @@ def opus_frames(channels: int, frame: int, bitrate: int, frequency: float, milli
     frames = []
     for n in range(milliseconds // duration_ms):
         for i in range(frame):
-            v = int(0.5 * 32767 * math.sin(2 * math.pi * frequency * (n * frame + i) / RATE))
+            v = 32767 * math.sin(2 * math.pi * frequency * (n * frame + i) / RATE)
             for c in range(channels):
-                pcm[i * channels + c] = v
+                pcm[i * channels + c] = int(gains[c] * v)
         size = lib.opus_encode(ctypes.c_void_p(enc), pcm, frame, out, len(out))
         if size != expected or out.raw[0] != toc:
             raise RuntimeError(f"unexpected frame: {size} bytes (expected {expected}), TOC 0x{out.raw[0]:02X}")
@@ -312,6 +321,41 @@ def plan_audio_commands(commands=None) -> tuple[list[str], int, int]:
     lines.append(f"C {t} 17 02 80bb000002f000")
     lines.append(f"C {t + 50} 18 03 07")
     return lines, t + 200, index
+
+
+# The console's headset stream (PicoSwitch2, BetterJoy2 and switch2-pico, from decrypted console
+# captures): 48 kHz stereo CELT-only Opus, 20 ms, 96 kbit/s CBR = 240-byte packets (TOC 0xFC),
+# each one split into two writes on 2b06, 5 ms apart: 00 04 78 + bytes 0..119, then
+# 00 02 78 + bytes 120..239. The fixed idle packet is FC FF FE + 237 zero bytes.
+CONSOLE_IDLE = bytes([0xFC, 0xFF, 0xFE]) + bytes(237)
+CONSOLE_GAIN = 0.15  # about -16 dBFS: audible without being loud in a headset
+
+
+def console_writes(t: int, packet: bytes) -> list[str]:
+    assert len(packet) == 240
+    return [f"W {t} 2b06 {(bytes([0x00, 0x04, 0x78]) + packet[:120]).hex()}",
+            f"W {t + 5} 2b06 {(bytes([0x00, 0x02, 0x78]) + packet[120:]).hex()}"]
+
+
+def plan_console() -> tuple[list[str], int, int]:
+    lines = ["# headset-probe, console headset format: C <ms> <cmd> <sub> <payload> / V ... / W <ms> 2b06 <hex>"]
+    # Console order (switch2-pico): 18/04 01 (audio on), 18/03 07 (Stable mode), 17/02 (48 kHz, 2, 240).
+    lines += ["C 1000 18 04 01", "C 1300 18 03 07", "C 1600 17 02 80bb000002f000"]
+    t = 2000
+    for _ in range(8):  # priming, as the console does
+        lines += console_writes(t, CONSOLE_IDLE)
+        t += 20
+    tones = [(440, (CONSOLE_GAIN, CONSOLE_GAIN), "both channels"), (1000, (CONSOLE_GAIN, CONSOLE_GAIN), "both channels"),
+             (660, (CONSOLE_GAIN, 0.0), "left only"), (880, (0.0, CONSOLE_GAIN), "right only")]
+    for index, (frequency, gains, name) in enumerate(tones):
+        lines.append(f"V {t} {index} {frequency} 2b06 console Opus stereo 240 B, {frequency} Hz {name}")
+        for packet in opus_frames(2, 960, 96000, frequency, TONE_MS, gains):
+            lines += console_writes(t, packet)
+            t += 20
+        for _ in range(GAP_MS // 20):  # the stream never stops: idle packets between tones
+            lines += console_writes(t, CONSOLE_IDLE)
+            t += 20
+    return lines, t, len(tones)
 
 
 def lc3_frames(channels: int, frame_us: int, nbytes: int, frequency: float, milliseconds: int) -> list[bytes]:
@@ -439,6 +483,17 @@ def plan_sweep() -> tuple[list[str], int, int]:
 
 
 def main() -> int:
+    if "--console" in sys.argv:
+        rest = sys.argv[sys.argv.index("--console") + 1:]
+        if len(rest) != 1:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        lines, t, index = plan_console()
+        lines.append(f"E {t + 1000}")
+        Path(rest[0]).parent.mkdir(parents=True, exist_ok=True)
+        Path(rest[0]).write_text("\n".join(lines) + "\n")
+        print(f"console headset format: {index} tones, {t / 1000:.1f} s -> {rest[0]}")
+        return 0
     if "--lc3plus" in sys.argv:
         rest = sys.argv[sys.argv.index("--lc3plus") + 1:]
         if len(rest) != 2 or rest[0] not in ("2b06", "b380"):
