@@ -26,6 +26,7 @@
 #include "bridge.hpp"
 #include "dump.hpp"
 #include "hci.hpp"
+#include "headset.hpp"
 #include "session.hpp"
 #endif
 
@@ -54,6 +55,7 @@ int usage() {
         "                          [--init full|leds|none] [--with-05] [--rediscover MS] [--scan N]\n"
         "  pad2link-cli report-scan --ble [--char b379|b380] [--max OFFSET] [--scan N]\n"
         "  pad2link-cli flash-read --usb|--ble --start ADDR --length N --out FILE   (read-only, private ranges refused)\n"
+        "  pad2link-cli headset --ble [--seconds N] [--low-latency] [--feedback] [--scan N]   (Windows audio -> controller headset)\n"
         "  pad2link-cli session --ble [--dir DIR] [--scan N]   (runs probe plans dropped into DIR/inbox)\n"
         "  pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--watch 7fde|d3bd] [--from N] [--scan N]\n"
         "  pad2link-cli notify --ble <characteristic uuid> [--seconds N] [--rate 85|none|XXXX] [--scan N]\n"
@@ -235,6 +237,9 @@ int main(int argc, char** argv) {
     }
     if (command == "flash-read") {
         return pad2link::cli::cmd_flash_read(argc, argv);
+    }
+    if (command == "headset" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_headset_ble(argc, argv);
     }
     if (command == "session" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_session(argc, argv);

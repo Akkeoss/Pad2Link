@@ -21,6 +21,18 @@ namespace pad2link::protocol {
 [[nodiscard]] CommandBuffer make_read_memory(Transport transport, std::uint32_t address, std::uint8_t length) noexcept;
 [[nodiscard]] CommandBuffer make_firmware_info(Transport transport) noexcept;  // 10/01
 
+// Headset output over Bluetooth: the console's sequence before the stream (switch2-pico, from a
+// decrypted console capture; validated by Pad2Link on 27/11/2026). 18/04 01 turns the jack
+// output on (00 mutes it), 18/03 sets the audio mode, 17/02 announces the stream (48000 Hz,
+// 2 channels, 240-byte packets).
+enum class HeadsetMode : std::uint8_t {
+    Stable = 0x07,      // about 155 ms of buffering (console default)
+    LowLatency = 0x02,  // about 68 ms
+};
+[[nodiscard]] CommandBuffer make_headset_output(Transport transport, bool on) noexcept;            // 18/04
+[[nodiscard]] CommandBuffer make_headset_mode(Transport transport, HeadsetMode mode) noexcept;     // 18/03
+[[nodiscard]] CommandBuffer make_headset_stream_format(Transport transport) noexcept;               // 17/02
+
 // Player LED patterns used by SDL for player 1..8 (bit 0 = leftmost LED).
 inline constexpr std::array<std::uint8_t, 8> kPlayerLedPatterns = {0x1, 0x3, 0x7, 0xF, 0x9, 0x5, 0xD, 0x6};
 

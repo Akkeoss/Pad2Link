@@ -45,6 +45,8 @@ inline constexpr std::uint8_t kFirmwareUpdate = 0x0D;  // NEVER forwarded: can b
 inline constexpr std::uint8_t kFirmwareInfo = 0x10;
 inline constexpr std::uint8_t kUnknown11 = 0x11;
 inline constexpr std::uint8_t kPairing = 0x15;
+inline constexpr std::uint8_t kAudioStream = 0x17;  // headset stream format (Bluetooth)
+inline constexpr std::uint8_t kAudioOutput = 0x18;  // headset output mode and switch (Bluetooth)
 }  // namespace cmd
 
 // Subcommands (byte 3), grouped by command.
@@ -83,6 +85,12 @@ inline constexpr std::uint8_t kPairExchangeAddresses = 0x01;
 inline constexpr std::uint8_t kPairConfirmLtk = 0x02;
 inline constexpr std::uint8_t kPairFinalize = 0x03;
 inline constexpr std::uint8_t kPairExchangeKeys = 0x04;
+// cmd::kAudioStream (17/01 and 17/03 without their data crash the controller)
+inline constexpr std::uint8_t kAudioStreamFormat = 0x02;
+// cmd::kAudioOutput (18/02 without its data crashes the controller)
+inline constexpr std::uint8_t kAudioOutputQuery = 0x01;
+inline constexpr std::uint8_t kAudioOutputMode = 0x03;
+inline constexpr std::uint8_t kAudioOutputSwitch = 0x04;
 }  // namespace sub
 
 // Feature bits for cmd::kFeatureSelect.

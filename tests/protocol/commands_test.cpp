@@ -5,6 +5,7 @@
 #include <array>
 
 #include "pad2link/protocol/commands.hpp"
+#include "pad2link/protocol/safety.hpp"
 #include "test_util.hpp"
 
 using namespace pad2link::protocol;
@@ -53,6 +54,26 @@ TEST(Commands, PlayerLeds) {
 TEST(Commands, VibrationSampleMatchesResearch) {
     EXPECT_EQ(to_bytes(make_play_vibration_sample(Transport::Bluetooth, 0x03)),
               (Bytes{0x0a, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00}));
+}
+
+TEST(Commands, HeadsetOutputSequenceMatchesTheConsole) {
+    // The console's bytes (switch2-pico, decrypted capture), as sent by Pad2Link on 27/11/2026.
+    EXPECT_EQ(to_bytes(make_headset_output(Transport::Bluetooth, true)),
+              (Bytes{0x18, 0x91, 0x01, 0x04, 0x00, 0x01, 0x00, 0x00, 0x01}));
+    EXPECT_EQ(make_headset_output(Transport::Bluetooth, false).view()[8], 0x00);
+    EXPECT_EQ(to_bytes(make_headset_mode(Transport::Bluetooth, HeadsetMode::Stable)),
+              (Bytes{0x18, 0x91, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x07}));
+    EXPECT_EQ(make_headset_mode(Transport::Bluetooth, HeadsetMode::LowLatency).view()[8], 0x02);
+    EXPECT_EQ(to_bytes(make_headset_stream_format(Transport::Bluetooth)),
+              (Bytes{0x17, 0x91, 0x01, 0x02, 0x00, 0x07, 0x00, 0x00, 0x80, 0xBB, 0x00, 0x00, 0x02, 0xF0, 0x00}));
+}
+
+TEST(Commands, HeadsetOutputSequencePassesTheSafetyCheck) {
+    for (const auto& c : {make_headset_output(Transport::Bluetooth, true),
+                          make_headset_mode(Transport::Bluetooth, HeadsetMode::Stable),
+                          make_headset_stream_format(Transport::Bluetooth)}) {
+        EXPECT_TRUE(check_host_command(c.view()).allowed());
+    }
 }
 
 TEST(Commands, ReadFlashBlockMatchesSdl) {

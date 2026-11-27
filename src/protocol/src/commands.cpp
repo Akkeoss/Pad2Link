@@ -38,6 +38,22 @@ CommandBuffer make_play_vibration_sample(Transport transport, std::uint8_t sampl
     return make_u8_with_padding(cmd::kVibration, sub::kVibrationPlaySample, transport, sample);
 }
 
+CommandBuffer make_headset_output(Transport transport, bool on) noexcept {
+    const std::array<std::uint8_t, 1> payload = {static_cast<std::uint8_t>(on ? 0x01 : 0x00)};
+    return make_command(cmd::kAudioOutput, sub::kAudioOutputSwitch, transport, payload);
+}
+
+CommandBuffer make_headset_mode(Transport transport, HeadsetMode mode) noexcept {
+    const std::array<std::uint8_t, 1> payload = {static_cast<std::uint8_t>(mode)};
+    return make_command(cmd::kAudioOutput, sub::kAudioOutputMode, transport, payload);
+}
+
+CommandBuffer make_headset_stream_format(Transport transport) noexcept {
+    // 48000 Hz (u32 LE), 2 channels, 240 (u16 LE): the packet size in bytes.
+    const std::array<std::uint8_t, 7> payload = {0x80, 0xBB, 0x00, 0x00, 0x02, 0xF0, 0x00};
+    return make_command(cmd::kAudioStream, sub::kAudioStreamFormat, transport, payload);
+}
+
 CommandBuffer make_read_flash_block(Transport transport, std::uint32_t address) noexcept {
     std::array<std::uint8_t, 8> payload{};
     write_u32le(payload, 4, address);
