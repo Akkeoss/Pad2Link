@@ -67,7 +67,9 @@ struct Bridge::Impl {
     std::mutex mutex;
     std::condition_variable wake;
     std::deque<Bytes> commands;
-    std::optional<bool> headset_request;  // newest wins: the host opened/closed the headphones
+    std::optional<bool> headset_request;  // newest wins: headphones wanted on/off
+    bool host_headphones = false;         // the host plays on the virtual headphones
+    bool headset_ready = false;           // keep the output on anyway (set_headset_ready)
     bool headset_on = false;              // command thread only
     HeadsetHandler headset_handler;
     std::optional<bool> microphone_request;  // newest wins: the host opened/closed the microphone
@@ -425,7 +427,12 @@ bool Bridge::start(std::string& error) {
     impl->device.on_audio_stream([impl](usb_emu::AudioStream stream, bool active) {
         {
             std::lock_guard lock(impl->mutex);
-            (stream == usb_emu::AudioStream::Headphones ? impl->headset_request : impl->microphone_request) = active;
+            if (stream == usb_emu::AudioStream::Headphones) {
+                impl->host_headphones = active;
+                impl->headset_request = impl->host_headphones || impl->headset_ready;
+            } else {
+                impl->microphone_request = active;
+            }
         }
         impl->wake.notify_all();
     });
@@ -473,6 +480,18 @@ void Bridge::set_directinput_vertical_axes(bool enabled) { impl_->directinput_ax
 void Bridge::on_headset(HeadsetHandler handler) {
     std::lock_guard lock(impl_->stats_mutex);
     impl_->headset_handler = std::move(handler);
+}
+
+void Bridge::set_headset_ready(bool ready) {
+    {
+        std::lock_guard lock(impl_->mutex);
+        if (impl_->headset_ready == ready) {
+            return;
+        }
+        impl_->headset_ready = ready;
+        impl_->headset_request = impl_->host_headphones || impl_->headset_ready;
+    }
+    impl_->wake.notify_all();
 }
 
 void Bridge::on_microphone(MicrophoneHandler handler) {

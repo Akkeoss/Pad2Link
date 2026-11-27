@@ -13,15 +13,19 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
 
 #include "autostart.hpp"
+#include "directinput.hpp"
+#include "pad2link/audio_win/default_devices.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/ble_session.hpp"
 #include "pad2link/version.hpp"
+#include "settings.hpp"
 #include "strings.hpp"
 #include "tray_ids.hpp"
 
@@ -35,7 +39,8 @@ using namespace pad2link::daemon;
 
 constexpr UINT kTrayMessage = WM_APP + 1;    // the icon's mouse events
 constexpr UINT kStatusMessage = WM_APP + 2;  // the session's status changed
-constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3;
+constexpr UINT kAudioMessage = WM_APP + 3;   // an audio device or a default device changed
+constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3, kMenuAudioSwitch = 4, kMenuHeadsetReady = 5;
 constexpr int kLowBattery = 15, kBatteryRearm = 25;  // percent
 constexpr std::uintmax_t kMaxLogSize = 5 * 1024 * 1024;
 
@@ -85,7 +90,17 @@ struct App {
     BleSessionStatus status;
     bool low_battery_warned = false;  // UI thread only
 
+    fs::path settings_path;
+    Settings settings;                          // UI thread only
+    pad2link::audio_win::DefaultAudioSwitch audio;  // UI thread only
+    bool audio_connected = false;                   // UI thread only: connected at the last update
+    std::uint8_t logged_jack = 0xFF;                // UI thread only: jack meaning last logged
+    int logged_battery = -1;                        // UI thread only: battery percent last logged
+    bool logged_charging = false;
+    std::atomic<bool> audio_event_pending{false};   // one kAudioMessage in the queue at a time
+
     std::atomic<bool> stopping{false};
+    std::unique_ptr<BleSession> session;
     std::thread session_thread;
 };
 
@@ -170,6 +185,16 @@ void update_tray(bool add) {
                        : load_icon(IDI_TRAY_BLUETOOTH_DARK, IDI_TRAY_BLUETOOTH_LIGHT);
     wcsncpy_s(data.szTip, (product_line() + L"\n" + status_text(s)).c_str(), _TRUNCATE);
 
+    // Every battery change in the log: the discharge rate, with and without the ready headset
+    // output, comes from there (PLAN step 8, consumption).
+    if (percent && (*percent != app.logged_battery || charging(s) != app.logged_charging)) {
+        app.logged_battery = *percent;
+        app.logged_charging = charging(s);
+        app.log.write("battery " + std::to_string(*percent) + " %" + (charging(s) ? " (charging)" : "") +
+                      (s.bridge.headset_state && proto::headset_connected(*s.bridge.headset_state) ? ", headset plugged" : "") +
+                      (app.settings.keep_headset_ready ? ", output kept ready" : ""));
+    }
+
     // Low battery: one balloon per discharge, rearmed above kBatteryRearm or while charging.
     if (low && !app.low_battery_warned) {
         app.low_battery_warned = true;
@@ -191,6 +216,78 @@ void update_tray(bool add) {
     DestroyIcon(data.hIcon);
 }
 
+// Windows' default audio devices follow the controller's jack (option):
+//  - headset plugged -> the controller's headphones (and microphone when the headset has one);
+//  - no headset -> the user's own devices, even when Windows put the controller back as the
+//    default by itself (it does so for the last device chosen when it reappears);
+//  - controller gone or the daemon quitting -> the user's own devices.
+// The virtual controller's endpoints appear about a second after it connects: retried on each
+// status update (every 2 s). The user's devices are remembered across runs (settings).
+void remember_audio_devices() {
+    if (app.audio.remembered() != app.settings.previous_audio_devices) {
+        app.settings.previous_audio_devices = app.audio.remembered();
+        save_settings(app.settings_path, app.settings);
+    }
+}
+
+void follow_jack(const BleSessionStatus& s) {
+    using pad2link::audio_win::ControllerEndpoints;
+    const bool connected = s.state == BleSessionStatus::State::Connected;
+    const bool was_connected = app.audio_connected;
+    app.audio_connected = connected;
+    if (!connected) {
+        if (was_connected && app.audio.switched()) {
+            app.audio.leave_controller({});  // gone: Windows fell back on some device, the user's come back
+            app.log.write("audio: controller gone, the user's default devices back");
+        }
+        return;
+    }
+    const auto endpoints = pad2link::audio_win::find_controller_endpoints();
+    if (endpoints.headphones.empty()) {
+        return;  // not visible to Windows yet
+    }
+    if (!s.bridge.headset_state) {
+        return;  // the jack is not known yet (first report within 250 ms of the connection)
+    }
+    const auto state = *s.bridge.headset_state;
+    const bool plugged = proto::headset_connected(state);
+    // Logged when its meaning changes (empty, headphones, headset): the other bits flip during
+    // playback.
+    const auto meaning = static_cast<std::uint8_t>((plugged ? 1 : 0) | (proto::headset_has_microphone(state) ? 2 : 0));
+    if (meaning != app.logged_jack) {
+        app.logged_jack = meaning;
+        char text[64];
+        std::snprintf(text, sizeof(text), "jack state 0x%02X: %s", state,
+                      plugged ? (proto::headset_has_microphone(state) ? "headset with microphone" : "headphones") : "empty");
+        app.log.write(text);
+    }
+    if (!app.settings.auto_audio_switch) {
+        if (app.audio.switched()) {
+            app.audio.leave_controller(endpoints);
+            app.log.write("audio: automatic switch turned off, the user's default devices back");
+        }
+        return;
+    }
+    if (plugged && !app.audio.switched()) {
+        std::string error;
+        const bool microphone = proto::headset_has_microphone(state);
+        if (app.audio.switch_to_controller(endpoints, microphone, error)) {
+            app.log.write(microphone ? "audio: headset plugged, default devices on the controller (headphones and microphone)"
+                                     : "audio: headphones plugged, default output on the controller");
+        } else {
+            app.log.write("audio: " + error);
+        }
+    } else if (!plugged) {
+        const bool was_switched = app.audio.switched();
+        if (app.audio.leave_controller(endpoints) || was_switched) {
+            app.log.write(was_switched ? "audio: headset unplugged, the user's default devices back"
+                                       : "audio: no headset, the controller was the default: the user's devices back");
+        }
+        app.audio.observe(endpoints);  // a choice the user makes meanwhile becomes the one to come back to
+    }
+    remember_audio_devices();
+}
+
 void show_menu(int x, int y) {
     BleSessionStatus s;
     {
@@ -203,6 +300,10 @@ void show_menu(int x, int y) {
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, product_line().c_str());
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, first_line.c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | (app.settings.auto_audio_switch ? MF_CHECKED : MF_UNCHECKED), kMenuAudioSwitch,
+                app.text->menu_audio_switch);
+    AppendMenuW(menu, MF_STRING | (app.settings.keep_headset_ready ? MF_CHECKED : MF_UNCHECKED), kMenuHeadsetReady,
+                app.text->menu_headset_ready);
     AppendMenuW(menu, MF_STRING | (autostart_enabled() ? MF_CHECKED : MF_UNCHECKED), kMenuAutostart, app.text->menu_autostart);
     AppendMenuW(menu, MF_STRING, kMenuLogs, app.text->menu_logs);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -238,8 +339,20 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             }
             return 0;
         case kStatusMessage:
-            update_tray(false);
+        case kAudioMessage: {
+            if (message == kStatusMessage) {
+                update_tray(false);
+            } else {
+                app.audio_event_pending = false;
+            }
+            BleSessionStatus s;
+            {
+                std::lock_guard lock(app.mutex);
+                s = app.status;
+            }
+            follow_jack(s);
             return 0;
+        }
         case WM_SETTINGCHANGE:
             if (lparam && std::wstring(reinterpret_cast<const wchar_t*>(lparam)) == L"ImmersiveColorSet") {
                 update_tray(false);  // the taskbar went light or dark
@@ -253,6 +366,20 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     app.log.write(enable ? "start with Windows: on" : "start with Windows: off");
                     break;
                 }
+                case kMenuAudioSwitch: {
+                    app.settings.auto_audio_switch = !app.settings.auto_audio_switch;
+                    save_settings(app.settings_path, app.settings);
+                    app.log.write(app.settings.auto_audio_switch ? "automatic audio switch: on" : "automatic audio switch: off");
+                    PostMessageW(window, kStatusMessage, 0, 0);  // apply now (or give the defaults back)
+                    break;
+                }
+                case kMenuHeadsetReady:
+                    app.settings.keep_headset_ready = !app.settings.keep_headset_ready;
+                    save_settings(app.settings_path, app.settings);
+                    app.session->set_keep_headset_ready(app.settings.keep_headset_ready);
+                    app.log.write(app.settings.keep_headset_ready ? "keep the headset output ready: on"
+                                                                  : "keep the headset output ready: off");
+                    break;
                 case kMenuLogs:
                     ShellExecuteW(nullptr, L"open", app.log_directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                     break;
@@ -270,6 +397,10 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             }
             return 0;
         case WM_DESTROY: {
+            if (app.audio.switched()) {  // quitting: the user's devices back
+                app.audio.leave_controller(pad2link::audio_win::find_controller_endpoints());
+                remember_audio_devices();
+            }
             NOTIFYICONDATAW data{};
             data.cbSize = sizeof(data);
             data.hWnd = window;
@@ -307,9 +438,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 0;
     }
 
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // the UI thread: audio devices, shell
     app.log_directory = local_app_data() / "Pad2Link" / "logs";
     app.log.open(app.log_directory);
     app.log.write(std::string("Pad2Link daemon ") + pad2link::kVersion + " started");
+    app.log.write(fix_directinput_name() ? "DirectInput name: Nintendo Switch 2 Pro Controller"
+                                         : "DirectInput name: could not be written");
+    app.settings_path = settings_file();
+    app.settings = load_settings(app.settings_path);
+    app.audio.set_remembered(app.settings.previous_audio_devices);
+    // Before any controller connects, the defaults are the user's own (a controller plugged over
+    // USB is left out by its adapter name).
+    app.audio.observe(pad2link::audio_win::find_controller_endpoints());
+    remember_audio_devices();
 
     WNDCLASSEXW window_class{};
     window_class.cbSize = sizeof(window_class);
@@ -322,20 +463,28 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     app.window = CreateWindowExW(0, window_class.lpszClassName, L"Pad2Link", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     app.taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     update_tray(true);
+    // Audio device events: Windows makes the controller the default by itself when it reappears;
+    // put right at once rather than at the next status update.
+    pad2link::audio_win::AudioDeviceWatcher audio_events([] {
+        if (!app.audio_event_pending.exchange(true)) {
+            PostMessageW(app.window, kAudioMessage, 0, 0);
+        }
+    });
 
+    pad2link::session_win::BleSessionOptions options;  // scan until found, reconnect, fast link if bonded
+    options.keep_headset_ready = app.settings.keep_headset_ready;
+    app.session = std::make_unique<BleSession>(options);
+    app.session->on_log([](const std::string& line) { app.log.write(line); });
+    app.session->on_status([](const BleSessionStatus& s) {
+        {
+            std::lock_guard lock(app.mutex);
+            app.status = s;
+        }
+        PostMessageW(app.window, kStatusMessage, 0, 0);
+    });
     app.session_thread = std::thread([] {
-        pad2link::session_win::BleSessionOptions options;  // scan until found, reconnect, fast link if bonded
-        BleSession session(options);
-        session.on_log([](const std::string& line) { app.log.write(line); });
-        session.on_status([](const BleSessionStatus& s) {
-            {
-                std::lock_guard lock(app.mutex);
-                app.status = s;
-            }
-            PostMessageW(app.window, kStatusMessage, 0, 0);
-        });
-        if (!session.run([] { return app.stopping.load(); })) {
-            app.log.write("session ended: " + session.last_error());
+        if (!app.session->run([] { return app.stopping.load(); })) {
+            app.log.write("session ended: " + app.session->last_error());
         }
     });
 

@@ -17,6 +17,8 @@ struct Strings {
     const wchar_t* low_battery_title;
     const wchar_t* low_battery_text;   // followed by a percentage
     const wchar_t* menu_autostart;
+    const wchar_t* menu_audio_switch;
+    const wchar_t* menu_headset_ready;
     const wchar_t* menu_logs;
     const wchar_t* menu_quit;
     const wchar_t* already_running;
@@ -36,6 +38,8 @@ inline const Strings kFrench{
     L"Batterie faible",
     L"Il reste environ ",
     L"Démarrer avec Windows",
+    L"Son sur la manette quand un casque y est branché",
+    L"Garder la sortie casque prête (son instantané)",
     L"Ouvrir le dossier des journaux",
     L"Quitter Pad2Link",
     L"Pad2Link est déjà lancé (voir la zone de notification).",
@@ -55,6 +59,8 @@ inline const Strings kEnglish{
     L"Battery low",
     L"About ",
     L"Start with Windows",
+    L"Sound on the controller when a headset is plugged in",
+    L"Keep the headset output ready (instant sound)",
     L"Open the log folder",
     L"Quit Pad2Link",
     L"Pad2Link is already running (see the notification area).",

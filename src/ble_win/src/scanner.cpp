@@ -45,6 +45,11 @@ std::optional<FoundController> scan_for_controller(std::chrono::milliseconds tim
     try {
         BluetoothLEAdvertisementWatcher watcher;
         watcher.ScanningMode(BluetoothLEScanningMode::Active);
+        // Only Nintendo's advertisements reach us: without the filter, every advertisement around
+        // (mice, keyboards, phones) woke the process, about 4 % of a core while waiting.
+        BluetoothLEManufacturerData nintendo;
+        nintendo.CompanyId(proto::kNintendoBleCompanyId);
+        watcher.AdvertisementFilter().Advertisement().ManufacturerData().Append(nintendo);
         const auto token = watcher.Received([&](const BluetoothLEAdvertisementWatcher&,
                                                 const BluetoothLEAdvertisementReceivedEventArgs& args) {
             for (const auto& data : args.Advertisement().ManufacturerData()) {

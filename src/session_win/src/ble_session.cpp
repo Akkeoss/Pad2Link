@@ -19,6 +19,7 @@
 #include "pad2link/bridge/pcm_fifo.hpp"
 #include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/report.hpp"
 #include "pad2link/transport/setup.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
 
@@ -82,9 +83,10 @@ std::string format_address(std::uint64_t address) {
 }
 
 struct BleSession::Impl {
-    explicit Impl(BleSessionOptions o) : options(o) {}
+    explicit Impl(BleSessionOptions o) : options(o), keep_headset_ready(o.keep_headset_ready) {}
 
     const BleSessionOptions options;
+    std::atomic<bool> keep_headset_ready;
     mutable std::mutex mutex;  // status, error, handlers
     BleSessionStatus current;
     std::string error;
@@ -265,6 +267,8 @@ struct BleSession::Impl {
         constexpr auto kSilence = 1s;
         std::size_t watched_reports = 0;
         auto reports_moved = Clock::now();
+        std::optional<std::uint8_t> watched_jack;  // published at once when it changes
+        bool headset_ready = false;                // what the bridge was last told
         End end = End::Stopped;
         while (true) {
             if (stopping()) {
@@ -277,7 +281,19 @@ struct BleSession::Impl {
             }
             std::this_thread::sleep_for(50ms);
             const auto now = Clock::now();
-            const auto reports = bridge.stats().reports;
+            const auto now_stats = bridge.stats();
+            const auto reports = now_stats.reports;
+            if (now_stats.headset_state != watched_jack) {
+                watched_jack = now_stats.headset_state;
+                publish([&](BleSessionStatus& st) { st.bridge = now_stats; });
+            }
+            const bool ready = keep_headset_ready && now_stats.headset_state &&
+                               proto::headset_connected(*now_stats.headset_state);
+            if (ready != headset_ready) {
+                headset_ready = ready;
+                bridge.set_headset_ready(ready);
+                log(ready ? "headset plugged: output kept ready" : "headset output no longer kept ready");
+            }
             if (reports != watched_reports) {
                 watched_reports = reports;
                 reports_moved = now;
@@ -361,6 +377,8 @@ void BleSession::on_log(LogHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->log_handler = std::move(handler);
 }
+
+void BleSession::set_keep_headset_ready(bool keep) { impl_->keep_headset_ready = keep; }
 
 void BleSession::on_status(StatusHandler handler) {
     std::lock_guard lock(impl_->mutex);

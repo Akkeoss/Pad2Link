@@ -71,6 +71,10 @@ public:
     void on_log(LogHandler handler);
     // Called on the command thread. Set before start().
     void on_headset(HeadsetHandler handler);
+    // Keeps the headphone output on (sequence sent, stream running on idle packets) even while the
+    // host does not play on the virtual headphones: the controller opens its jack about 0.5 s
+    // after the stream starts, which would cut the start of short sounds.
+    void set_headset_ready(bool ready);
     void on_microphone(MicrophoneHandler handler);
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);

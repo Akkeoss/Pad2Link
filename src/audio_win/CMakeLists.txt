@@ -4,6 +4,7 @@
 find_package(Opus CONFIG REQUIRED)
 
 add_library(pad2link_audio_win STATIC
+    src/default_devices.cpp
     src/headset_encoder.cpp
     src/headset_streamer.cpp
     src/loopback_capture.cpp

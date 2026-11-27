@@ -420,3 +420,30 @@ TEST(Bridge, ReadsTheBatteryAndJackFromTheReports) {
     ASSERT_TRUE(s.battery_mv.has_value());
     EXPECT_EQ(*s.battery_mv, 3800);
 }
+
+TEST(Bridge, TheHeadsetOutputCanStayReadyWithoutTheHost) {
+    Fixture f;
+    std::mutex mutex;
+    std::vector<bool> calls;
+    f.bridge.on_headset([&](bool stream) {
+        std::lock_guard lock(mutex);
+        calls.push_back(stream);
+    });
+    const auto calls_now = [&] {
+        std::lock_guard lock(mutex);
+        return calls;
+    };
+    f.bridge.set_headset_ready(true);  // a headset is plugged: the output on before any sound
+    ASSERT_TRUE(wait_for([&] { return f.bridge.stats().headset; }));
+    EXPECT_EQ(count_sent(f.controller, 0x17, 0x02), 1u);
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 1, 3, 0}, {}).stall);  // host plays
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 0, 3, 0}, {}).stall);  // and stops
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_EQ(count_sent(f.controller, 0x17, 0x02), 1u);  // no new sequence
+    EXPECT_EQ(count_sent(f.controller, 0x18, 0x04), 1u);  // and no 18/04 00
+    EXPECT_EQ(calls_now(), (std::vector<bool>{true}));
+    f.bridge.set_headset_ready(false);  // unplugged
+    ASSERT_TRUE(wait_for([&] { return !f.bridge.stats().headset; }));
+    EXPECT_EQ(calls_now(), (std::vector<bool>{true, false}));
+    ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 2; }));  // 18/04 00
+}

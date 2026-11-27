@@ -53,6 +53,8 @@ bool parse(int argc, char** argv, Options& o) {
             s.low_latency = false;
         } else if (arg == "--reconnect") {
             s.reconnect = true;
+        } else if (arg == "--headset-ready") {
+            s.keep_headset_ready = true;
         } else if (arg == "--trace") {
             s.trace = true;
         } else if (arg == "--raw-y") {
@@ -73,7 +75,7 @@ int cmd_bridge_ble(int argc, char** argv) {
     if (!parse(argc, argv, options)) {
         std::fprintf(stderr,
                      "Usage: pad2link-cli bridge --ble [--scan N] [--seconds N] [--port N] [--player 1-8] [--report 05|09]\n"
-                     "                             [--align-others] [--low-latency|--no-low-latency] [--reconnect]\n"
+                     "                             [--align-others] [--low-latency|--no-low-latency] [--reconnect] [--headset-ready]\n"
                      "                             [--raw-y] [--trace] [--no-attach]\n"
                      "  ThroughputOptimized (15 ms) is asked for only when the link is slower than 10 ms, unless forced.\n");
         return 2;

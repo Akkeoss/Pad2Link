@@ -99,9 +99,14 @@ struct InputState {
     [[nodiscard]] bool pressed(std::uint32_t bit) const noexcept { return (buttons & bit) != 0; }
 };
 
-[[nodiscard]] constexpr bool headset_connected(std::uint8_t headset_state) noexcept { return headset_state != 0; }
+// Headset state byte: bit 0 = something in the jack, bit 1 = with a microphone (0x05 headphones,
+// 0x07 headset with microphone). Bit 2 also appears without anything in the jack while the audio
+// is on (27/11/2026: "plugged" with no headset), bit 3 marks the first audio chunk in the headset
+// report, and the high nibble counts while the headset plays (probably the playback buffer:
+// 0x67, 0x77...).
+[[nodiscard]] constexpr bool headset_connected(std::uint8_t headset_state) noexcept { return (headset_state & 0x01) != 0; }
 [[nodiscard]] constexpr bool headset_has_microphone(std::uint8_t headset_state) noexcept {
-    return headset_state == 0x07 || headset_state == 0x0F;
+    return (headset_state & 0x03) == 0x03;
 }
 
 // Report 0x09. Needs at least 0x0F bytes (Bluetooth framing); the motion block is copied

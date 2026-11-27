@@ -1,0 +1,63 @@
+# Pad2Link options
+
+*[Français](OPTIONS.md)*
+
+Pad2Link runs in the background, with an icon in the notification area next to the clock. Click
+the icon, with either button, to open its menu. Hover over it to see the version, the
+controller's state, the battery level, and whether the headset or the microphone is in use.
+
+Settings are saved in `%APPDATA%\Pad2Link\settings.toml`.
+
+## Sound on the controller when a headset is plugged in
+
+*On by default.*
+
+When you plug a headset into the controller's jack, Windows switches to the controller's
+headphones by itself, and to its microphone if the headset has one. Unplug it, switch the
+controller off or quit Pad2Link, and Windows goes back to your usual devices (speakers, sound
+card…).
+
+- Pad2Link remembers your usual devices, from one session to the next. If you pick another
+  output yourself while the controller is connected without a headset, it remembers that choice.
+- Without a headset, Pad2Link keeps Windows from making the controller the default output: the
+  sound would go nowhere.
+- All three Windows roles follow: general sounds, multimedia, and communications (Discord,
+  Teams…).
+
+Turn it off if you prefer to choose the output yourself in Windows' sound settings.
+
+## Keep the headset output ready (instant sound)
+
+*On while it is being tried; the default will be set after measuring the battery use.*
+
+When nothing plays, the controller's headphone output goes to sleep. When a sound starts again,
+the controller takes about half a second to reopen its jack, and the start of the sound is lost.
+You notice it mostly on short sounds, such as notifications or sound effects.
+
+With this option, as long as a headset is plugged in, Pad2Link keeps the controller's output
+awake by sending it silence. Sounds then play at once, in full.
+
+- The cost: the controller's radio stays busy while the headset is plugged in, which uses a
+  little more battery. Without a headset, the option does nothing.
+- Turn it off to save battery if clipped sound starts do not bother you.
+
+## Start with Windows
+
+*Off by default.*
+
+Pad2Link starts when you sign in to Windows, so the controller is ready as soon as you press a
+button. No administrator rights are needed: the setting belongs to your account.
+
+## Open the log folder
+
+Opens the folder where Pad2Link records what it does (`%LOCALAPPDATA%\Pad2Link\logs`):
+connections, low battery, audio switches, errors. Useful when reporting a problem. Nothing is
+sent anywhere.
+
+## Good to know
+
+- **Battery**: Windows cannot show this controller's battery in its Bluetooth settings, because
+  the controller does not expose the standard battery service. Pad2Link shows it in its icon
+  (approximate percentage, charging) and warns you at about 15 %.
+- **Reconnection**: when the controller is switched off or out of range, Pad2Link notices within
+  a second and waits for it. Press a button to reconnect it.

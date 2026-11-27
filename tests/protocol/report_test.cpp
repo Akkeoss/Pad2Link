@@ -150,3 +150,15 @@ TEST(Battery, PercentFromLevelAndVoltage) {
     EXPECT_EQ(battery_percent_from_mv(3850), 57);  // between 3.80 V (50 %) and 3.90 V (65 %)
     EXPECT_EQ(battery_percent_from_mv(4250), 100);
 }
+
+TEST(HeadsetState, OnlyTheJackBitsCount) {
+    EXPECT_FALSE(headset_connected(0x00));
+    EXPECT_TRUE(headset_connected(0x05));
+    EXPECT_FALSE(headset_connected(0x04));  // audio on, nothing in the jack
+    EXPECT_FALSE(headset_connected(0x64));
+    EXPECT_FALSE(headset_has_microphone(0x0D));  // headphones, first chunk
+    EXPECT_TRUE(headset_has_microphone(0x0F));
+    EXPECT_TRUE(headset_has_microphone(0x77));  // while the headset plays
+    EXPECT_TRUE(headset_connected(0x65));
+    EXPECT_FALSE(headset_has_microphone(0x65));
+}

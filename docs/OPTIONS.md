@@ -1,0 +1,64 @@
+# Options de Pad2Link
+
+*[English](OPTIONS.en.md)*
+
+Pad2Link tourne en arrière-plan, avec une icône dans la zone de notification, près de l'horloge.
+Un clic, droit ou gauche, sur cette icône ouvre son menu. Survoler l'icône affiche la version,
+l'état de la manette, la batterie, et si le casque ou le micro sont utilisés.
+
+Les réglages sont enregistrés dans `%APPDATA%\Pad2Link\settings.toml`.
+
+## Son sur la manette quand un casque y est branché
+
+*Activée par défaut.*
+
+Quand tu branches un casque sur la prise jack de la manette, Windows bascule tout seul sur le
+casque de la manette, et sur son micro si le casque en a un. Quand tu le débranches, que tu
+éteins la manette ou que tu quittes Pad2Link, Windows revient sur tes appareils habituels
+(haut-parleurs, carte son…).
+
+- Pad2Link retient tes appareils habituels, même d'une session à l'autre. Si tu changes de
+  sortie à la main pendant que la manette est connectée sans casque, il retient ce nouveau
+  choix.
+- Sans casque branché, Pad2Link empêche Windows de mettre la manette en sortie par défaut : le
+  son n'irait nulle part.
+- Les trois usages de Windows suivent : sons généraux, multimédia et communications (Discord,
+  Teams…).
+
+À désactiver si tu préfères choisir toi-même la sortie dans les paramètres de son de Windows.
+
+## Garder la sortie casque prête (son instantané)
+
+*Activée pendant les essais ; la valeur par défaut sera fixée après la mesure de consommation.*
+
+Quand rien ne joue, la sortie casque de la manette se met en veille. Quand un son repart, la
+manette met environ une demi-seconde à rouvrir la prise jack, et le début du son est perdu. On
+le remarque surtout sur les sons courts : notification, bruitage…
+
+Avec cette option, tant qu'un casque est branché, Pad2Link garde la sortie de la manette active
+en lui envoyant du silence. Les sons partent alors immédiatement, sans début coupé.
+
+- Contrepartie : la radio de la manette reste occupée tant que le casque est branché, ce qui
+  consomme un peu plus de batterie. Sans casque, l'option ne fait rien.
+- À désactiver pour économiser la batterie si les débuts de sons coupés ne te gênent pas.
+
+## Démarrer avec Windows
+
+*Désactivée par défaut.*
+
+Pad2Link se lance à l'ouverture de ta session Windows. La manette est alors prête dès que tu
+appuies sur un bouton. Pas besoin de droits administrateur : le réglage est propre à ton compte.
+
+## Ouvrir le dossier des journaux
+
+Ouvre le dossier où Pad2Link note ce qu'il fait (`%LOCALAPPDATA%\Pad2Link\logs`) : connexions,
+batterie faible, bascules audio, erreurs. C'est utile pour signaler un problème. Aucune donnée
+n'est envoyée.
+
+## À savoir
+
+- **Batterie** : Windows ne peut pas afficher la batterie de cette manette dans ses paramètres
+  Bluetooth, car elle n'expose pas le service batterie standard. Pad2Link l'affiche dans son
+  icône (pourcentage approximatif, charge en cours) et prévient vers 15 %.
+- **Reconnexion** : quand la manette s'éteint ou s'éloigne, Pad2Link s'en aperçoit en une
+  seconde et l'attend. Un appui sur un bouton suffit pour la reconnecter.

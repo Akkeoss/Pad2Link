@@ -28,6 +28,10 @@ struct BleSessionOptions {
     bool trace = false;      // log every host command
     bool raw_y = false;      // keep report 0x09's Nintendo vertical axes for DirectInput too
     bool reconnect = true;   // scan again after a disconnection
+    // While a headset is plugged, keep the controller's headphone output on even when Windows
+    // plays nothing: sounds then start at once (the jack opens about 0.5 s after the stream
+    // starts), for some battery. Changed at run time with set_keep_headset_ready().
+    bool keep_headset_ready = false;
     bool status_lines = false;  // log detailed statistics every 2 s (CLI)
 };
 
@@ -56,6 +60,8 @@ public:
     void on_log(LogHandler handler);
     // On every state change and every 2 s while connected, on run()'s thread.
     void on_status(StatusHandler handler);
+
+    void set_keep_headset_ready(bool keep);
 
     // Blocks until `stopping()` is true (polled every 50 ms) or, without reconnect, the first
     // connection ends or the scan times out. False when it could not even start (no Bluetooth
