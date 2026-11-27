@@ -253,6 +253,76 @@ class Capture:
             except usb.core.USBError as e:
                 self.note(f"  compat ID illisible : {e}")
 
+    # ---------------------------------------------------------------- audio
+    @staticmethod
+    def parse_audio(config: bytes) -> tuple[list[dict], list[dict]]:
+        """UAC1 feature units (AudioControl interface) and isochronous endpoints (AudioStreaming
+        alternate settings) of the configuration descriptor."""
+        units: list[dict] = []
+        endpoints: list[dict] = []
+        i = 0
+        itf = alt = cls = sub = None
+        while i + 2 <= len(config):
+            length, dtype = config[i], config[i + 1]
+            if length == 0:
+                break
+            d = config[i : i + length]
+            if dtype == 0x04:
+                itf, alt, cls, sub = d[2], d[3], d[5], d[6]
+            elif dtype == 0x24 and cls == 0x01 and sub == 0x01 and len(d) >= 7 and d[2] == 0x06:
+                size = d[5]
+                count = (length - 7) // size if size else 0
+                controls = [int.from_bytes(d[6 + n * size : 6 + (n + 1) * size], "little") for n in range(count)]
+                units.append({"interface": itf, "unit": d[3], "source": d[4], "controls": controls})
+            elif dtype == 0x05 and cls == 0x01 and (d[3] & 0x03) == 0x01:
+                endpoints.append({"interface": itf, "alt": alt, "address": d[2]})
+            i += length
+        return units, endpoints
+
+    def capture_audio_controls(self) -> None:
+        """Read-only USB audio class requests (UAC1): mute and volume of each feature unit
+        (GET_CUR, and GET_MIN/MAX/RES for the volume) and the current sampling frequency of the
+        streaming endpoints, so that the virtual controller answers the same values."""
+        config = (self.out / "config_descriptor.bin").read_bytes()
+        units, endpoints = self.parse_audio(config)
+        result: dict = {"feature_units": [], "endpoints": []}
+        for interface in sorted({u["interface"] for u in units} | {e["interface"] for e in endpoints}):
+            self.claim(interface)
+
+        def get(request_type: int, request: int, value: int, index: int, length: int) -> str:
+            try:
+                return hx(self.dev.ctrl_transfer(request_type, request, value, index, length))
+            except usb.core.USBError as e:
+                return f"error: {e}"
+
+        names = {0x81: "cur", 0x82: "min", 0x83: "max", 0x84: "res"}
+        for u in units:
+            index = (u["unit"] << 8) | u["interface"]
+            unit = {"unit": u["unit"], "interface": u["interface"], "source": u["source"],
+                    "controls": [f"0x{c:02x}" for c in u["controls"]], "channels": []}
+            for channel, controls in enumerate(u["controls"]):
+                entry: dict = {"channel": channel}
+                if controls & 0x01:  # mute
+                    entry["mute"] = {"cur": get(0xA1, 0x81, (0x01 << 8) | channel, index, 1)}
+                if controls & 0x02:  # volume, signed 1/256 dB
+                    entry["volume"] = {names[r]: get(0xA1, r, (0x02 << 8) | channel, index, 2) for r in names}
+                if len(entry) > 1:
+                    unit["channels"].append(entry)
+            result["feature_units"].append(unit)
+            self.note(f"Audio : unité {u['unit']} (source {u['source']}) {unit['channels']}")
+        for e in endpoints:
+            try:
+                self.dev.set_interface_altsetting(e["interface"], e["alt"])
+                freq = get(0xA2, 0x81, 0x0100, e["address"], 3)  # SAMPLING_FREQ_CONTROL
+                self.dev.set_interface_altsetting(e["interface"], 0)
+            except usb.core.USBError as err:
+                freq = f"error: {err}"
+            result["endpoints"].append({"interface": e["interface"], "alt": e["alt"],
+                                        "address": f"0x{e['address']:02x}", "sampling_frequency": freq})
+            self.note(f"Audio : endpoint 0x{e['address']:02x} (interface {e['interface']} alt {e['alt']}), "
+                      f"fréquence {freq}")
+        self.data["audio_controls"] = result
+
     def capture_hid_report_descriptor(self, config: bytes) -> None:
         for node in glob.glob("/sys/bus/hid/devices/*:057E:2069.*/report_descriptor"):
             data = Path(node).read_bytes()
@@ -491,6 +561,7 @@ def main() -> None:
     parser.add_argument("--init", action="store_true", help="initialise la manette et lit firmware/calibration/rapports")
     parser.add_argument("--guided", action="store_true", help="capture guidée boutons/sticks/casque/IMU (implique --init)")
     parser.add_argument("--rumble", action="store_true", help="envoie une courte vibration de test (implique --init)")
+    parser.add_argument("--audio", action="store_true", help="lit les réglages audio USB (volume, coupure, fréquence)")
     parser.add_argument("--seconds", type=float, default=3.0, help="durée de capture des rapports au repos")
     parser.add_argument("--keep-serial", action="store_true", help="ne pas masquer le numéro de série")
     parser.add_argument("--out", type=Path, default=None, help="dossier de sortie")
@@ -505,6 +576,8 @@ def main() -> None:
     cap = Capture(out, args.keep_serial)
     try:
         cap.capture_descriptors()
+        if args.audio:
+            cap.capture_audio_controls()
         if args.init or args.guided or args.rumble:
             cap.open_endpoints()
             log: list = []
