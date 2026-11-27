@@ -254,3 +254,75 @@ TEST(Bridge, UnifiedReportsAreNeverModified) {
     ASSERT_TRUE(usb.has_value());
     EXPECT_EQ(*usb, report);
 }
+
+namespace {
+
+template <typename Predicate>
+bool wait_for(Predicate done) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (done()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST(Bridge, OpeningTheHeadphonesSendsTheConsoleHeadsetSequence) {
+    Fixture f;
+    std::mutex mutex;
+    std::vector<bool> calls;
+    f.bridge.on_headset([&](bool stream) {
+        std::lock_guard lock(mutex);
+        calls.push_back(stream);
+    });
+    std::size_t before = 0;  // the start-up reads (calibration, firmware) came first
+    {
+        std::lock_guard lock(f.controller.mutex);
+        before = f.controller.commands.size();
+    }
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 1, 3, 0}, {}).stall);  // SET_INTERFACE 3 alt 1
+    ASSERT_TRUE(wait_for([&] {
+        std::lock_guard lock(mutex);
+        return !calls.empty();
+    }));
+    {
+        std::lock_guard lock(f.controller.mutex);
+        const auto& sent = f.controller.commands;
+        ASSERT_EQ(sent.size(), before + 3);
+        EXPECT_EQ(sent[before], (Bytes{0x18, 0x91, 0x01, 0x04, 0x00, 0x01, 0x00, 0x00, 0x01}));
+        EXPECT_EQ(sent[before + 1], (Bytes{0x18, 0x91, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x07}));
+        EXPECT_EQ(sent[before + 2][0], 0x17);
+        EXPECT_EQ(sent[before + 2][3], 0x02);
+    }
+    EXPECT_TRUE(f.bridge.stats().headset);
+    EXPECT_FALSE(f.device.take_in(2, 512).has_value());  // the host never sees these answers
+
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 0, 3, 0}, {}).stall);  // closed
+    ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 2; }));
+    {
+        std::lock_guard lock(mutex);
+        EXPECT_EQ(calls, (std::vector<bool>{true, false}));
+    }
+    {
+        std::lock_guard lock(f.controller.mutex);
+        EXPECT_EQ(f.controller.commands.back()[8], 0x00);  // 18/04 00: output off
+    }
+    EXPECT_FALSE(f.bridge.stats().headset);
+}
+
+TEST(Bridge, NoHeadsetStreamWhenTheControllerDoesNotAnswer) {
+    Fixture f;
+    f.controller.answer = false;
+    bool called = false;
+    f.bridge.on_headset([&](bool) { called = true; });
+    ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 1, 3, 0}, {}).stall);
+    ASSERT_TRUE(wait_for([&] { return count_sent(f.controller, 0x18, 0x04) == 1; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_FALSE(called);
+    EXPECT_EQ(count_sent(f.controller, 0x17, 0x02), 0u);  // stopped at the first refusal
+    EXPECT_FALSE(f.bridge.stats().headset);
+}

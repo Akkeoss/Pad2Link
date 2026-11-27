@@ -132,6 +132,28 @@ struct UrbCommand {
 // RET_SUBMIT header followed by `data` (IN transfers only; empty for OUT).
 [[nodiscard]] std::vector<std::uint8_t> encode_ret_submit(std::uint32_t seqnum, std::int32_t status,
                                                           std::int32_t actual_length, ByteSpan data);
+
+// Isochronous packet descriptor: 16 bytes, big-endian, after the payload of an isochronous
+// CMD_SUBMIT (number_of_packets of them) and of its RET_SUBMIT.
+inline constexpr std::size_t kIsoPacketDescriptorSize = 16;
+
+struct IsoPacket {
+    std::uint32_t offset = 0;  // in the transfer buffer
+    std::uint32_t length = 0;
+    std::uint32_t actual_length = 0;
+    std::int32_t status = 0;
+};
+
+// `raw` holds whole descriptors (a trailing partial one is ignored).
+[[nodiscard]] std::vector<IsoPacket> parse_iso_packets(ByteSpan raw);
+
+// RET_SUBMIT of an isochronous URB: header (actual_length = sum of the packets' actual lengths,
+// error_count = packets with a non-zero status), then `data`, then the descriptors. For IN,
+// `data` holds the packets' bytes packed one after the other (actual_length each), as the Linux
+// usbip host sends them; the client spreads them back to their offsets. Empty for OUT.
+[[nodiscard]] std::vector<std::uint8_t> encode_ret_submit_iso(std::uint32_t seqnum, std::int32_t status,
+                                                              std::int32_t start_frame,
+                                                              const std::vector<IsoPacket>& packets, ByteSpan data);
 [[nodiscard]] std::vector<std::uint8_t> encode_ret_unlink(std::uint32_t seqnum, std::int32_t status);
 
 }  // namespace pad2link::usb_emu

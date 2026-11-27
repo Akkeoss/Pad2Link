@@ -4,6 +4,8 @@
 //
 // IN transfers are completed as soon as the device has data (no polling, no buffering beyond
 // the device's two-report queue): this is the low-latency path of the Bluetooth bridge.
+// Isochronous transfers (the audio streams) are completed in real time, one packet per 1 ms
+// frame, when their last packet is due: that pace drives the host's audio stream.
 #pragma once
 
 #include <cstddef>
@@ -39,6 +41,7 @@ public:
         std::size_t in_completed = 0;
         std::size_t out = 0;
         std::size_t unlinked = 0;
+        std::size_t iso = 0;  // isochronous URBs completed
     };
     [[nodiscard]] Stats stats() const;
     [[nodiscard]] bool client_attached() const;

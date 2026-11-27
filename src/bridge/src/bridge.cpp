@@ -66,6 +66,9 @@ struct Bridge::Impl {
     std::mutex mutex;
     std::condition_variable wake;
     std::deque<Bytes> commands;
+    std::optional<bool> headset_request;  // newest wins: the host opened/closed the headphones
+    bool headset_on = false;              // command thread only
+    HeadsetHandler headset_handler;
     std::optional<Bytes> rumble_report;  // newest wins
     bool running = false;
     std::thread command_thread;
@@ -205,6 +208,51 @@ struct Bridge::Impl {
         log(text);
     }
 
+    // The console's headset sequence (or 18/04 00), on the command thread. The answers stay here.
+    bool send_own(const char* what, const proto::CommandBuffer& request) {
+        const auto response = controller.command(request.view(), kPrefetchTimeoutMs);
+        log(std::string("headset ") + what + (response ? ": ok" : ": no answer"));
+        return response.has_value();
+    }
+
+    void apply_headset(bool open) {
+        if (open == headset_on) {
+            return;
+        }
+        HeadsetHandler handler;
+        {
+            std::lock_guard lock(stats_mutex);
+            handler = headset_handler;
+        }
+        const auto bt = proto::Transport::Bluetooth;
+        if (open) {
+            const bool ok = send_own("18/04 01 (output on)", proto::make_headset_output(bt, true)) &&
+                            send_own("18/03 07 (Stable)", proto::make_headset_mode(bt, proto::HeadsetMode::Stable)) &&
+                            send_own("17/02 (48 kHz, 2, 240)", proto::make_headset_stream_format(bt));
+            if (!ok) {
+                log("headset: the controller did not accept the sequence, no sound");
+                return;
+            }
+            headset_on = true;
+            set_headset_stat(true);
+            if (handler) {
+                handler(true);
+            }
+            return;
+        }
+        headset_on = false;
+        set_headset_stat(false);
+        if (handler) {
+            handler(false);
+        }
+        send_own("18/04 00 (output off)", proto::make_headset_output(bt, false));
+    }
+
+    void set_headset_stat(bool on) {
+        std::lock_guard lock(stats_mutex);
+        counters.headset = on;
+    }
+
     void answer_locally(const Bytes& command) {
         count(&Stats::commands_local);
         if (trace) {
@@ -216,12 +264,19 @@ struct Bridge::Impl {
     void command_loop() {
         std::unique_lock lock(mutex);
         while (running) {
-            wake.wait(lock, [this] { return !running || !commands.empty(); });
+            wake.wait(lock, [this] { return !running || !commands.empty() || headset_request.has_value(); });
             while (running && !commands.empty()) {
                 Bytes command = std::move(commands.front());
                 commands.pop_front();
                 lock.unlock();
                 handle_command(command);
+                lock.lock();
+            }
+            if (running && headset_request) {
+                const bool open = *headset_request;
+                headset_request.reset();
+                lock.unlock();
+                apply_headset(open);
                 lock.lock();
             }
         }
@@ -274,6 +329,16 @@ bool Bridge::start(std::string& error) {
         }
         impl->wake.notify_all();
     });
+    impl->device.on_audio_stream([impl](usb_emu::AudioStream stream, bool active) {
+        if (stream != usb_emu::AudioStream::Headphones) {
+            return;
+        }
+        {
+            std::lock_guard lock(impl->mutex);
+            impl->headset_request = active;
+        }
+        impl->wake.notify_all();
+    });
     impl->command_thread = std::thread([impl] { impl->command_loop(); });
     impl->rumble_thread = std::thread([impl] { impl->rumble_loop(); });
     if (!impl->controller.start([impl](const transport::InputReport& report) { impl->on_input(report); })) {
@@ -296,8 +361,12 @@ void Bridge::stop() {
     impl_->controller.stop();
     impl_->device.on_command(nullptr);
     impl_->device.on_output_report(nullptr);
+    impl_->device.on_audio_stream(nullptr);
     if (impl_->command_thread.joinable()) {
         impl_->command_thread.join();
+    }
+    if (impl_->headset_on) {  // the command thread is over: tell the app, turn the output off
+        impl_->apply_headset(false);
     }
     if (impl_->rumble_thread.joinable()) {
         impl_->rumble_thread.join();
@@ -307,6 +376,11 @@ void Bridge::stop() {
 void Bridge::set_trace(bool enabled) { impl_->trace = enabled; }
 
 void Bridge::set_directinput_vertical_axes(bool enabled) { impl_->directinput_axes = enabled; }
+
+void Bridge::on_headset(HeadsetHandler handler) {
+    std::lock_guard lock(impl_->stats_mutex);
+    impl_->headset_handler = std::move(handler);
+}
 
 void Bridge::on_log(LogHandler handler) {
     std::lock_guard lock(impl_->stats_mutex);

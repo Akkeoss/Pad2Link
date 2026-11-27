@@ -124,3 +124,36 @@ TEST(Usbip, RetSubmitAndUnlinkLayouts) {
     EXPECT_EQ(be32(unlink, 0), kRetUnlink);
     EXPECT_EQ(static_cast<std::int32_t>(be32(unlink, 20)), -104);
 }
+
+TEST(Usbip, IsoPacketDescriptorsRoundTrip) {
+    // Two descriptors as a client sends them: offset, length, actual_length, status (big-endian).
+    std::vector<std::uint8_t> raw(2 * kIsoPacketDescriptorSize, 0);
+    raw[7] = 192;                   // packet 0: offset 0, length 192
+    raw[16 + 2] = 0x00, raw[16 + 3] = 192;  // packet 1: offset 192
+    raw[16 + 7] = 192;              // length 192
+    raw.push_back(0xAA);            // trailing partial descriptor: ignored
+    const auto packets = parse_iso_packets(raw);
+    ASSERT_EQ(packets.size(), 2u);
+    EXPECT_EQ(packets[0].offset, 0u);
+    EXPECT_EQ(packets[0].length, 192u);
+    EXPECT_EQ(packets[1].offset, 192u);
+    EXPECT_EQ(packets[1].length, 192u);
+}
+
+TEST(Usbip, RetSubmitIsoCarriesPackedDataThenDescriptors) {
+    std::vector<IsoPacket> packets = {{0, 192, 192, 0}, {192, 192, 100, 0}, {384, 192, 0, -18}};
+    const std::vector<std::uint8_t> data(292, 0x5A);  // IN: 192 + 100 bytes packed
+    const auto ret = encode_ret_submit_iso(11, kStatusOk, 1234, packets, data);
+    ASSERT_EQ(ret.size(), 48u + 292u + 3u * 16u);
+    EXPECT_EQ(be32(ret, 0), kRetSubmit);
+    EXPECT_EQ(be32(ret, 4), 11u);
+    EXPECT_EQ(be32(ret, 24), 292u);   // actual length: sum of the packets
+    EXPECT_EQ(be32(ret, 28), 1234u);  // start frame
+    EXPECT_EQ(be32(ret, 32), 3u);     // number of packets
+    EXPECT_EQ(be32(ret, 36), 1u);     // error count
+    EXPECT_EQ(ret[48], 0x5A);
+    const std::size_t d = 48 + 292;
+    EXPECT_EQ(be32(ret, d + 16 + 0), 192u);  // packet 1 offset
+    EXPECT_EQ(be32(ret, d + 16 + 8), 100u);  // packet 1 actual length
+    EXPECT_EQ(static_cast<std::int32_t>(be32(ret, d + 32 + 12)), -18);
+}

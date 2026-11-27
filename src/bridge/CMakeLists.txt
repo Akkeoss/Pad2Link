@@ -2,6 +2,7 @@
 # transport and the virtual device. Portable, unit-tested on Linux with a fake transport.
 add_library(pad2link_bridge STATIC
     src/bridge.cpp
+    src/pcm_fifo.cpp
 )
 add_library(pad2link::bridge ALIAS pad2link_bridge)
 

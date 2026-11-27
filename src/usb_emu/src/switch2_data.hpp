@@ -16,13 +16,25 @@ struct CannedResponse {
     protocol::ByteSpan response;
 };
 
+// USB audio class 1 feature unit (master channel): volume in 1/256 dB, mute 0/1.
+struct AudioFeatureUnit {
+    std::uint8_t unit;
+    std::int16_t volume_cur;
+    std::int16_t volume_min;
+    std::int16_t volume_max;
+    std::int16_t volume_res;
+    std::uint8_t mute;
+};
+
 extern const std::array<std::uint8_t, 18> kDeviceDescriptor;
-extern const std::array<std::uint8_t, 80> kConfigDescriptor;
+extern const std::array<std::uint8_t, 268> kConfigDescriptor;
 extern const std::array<std::uint8_t, 97> kHidReportDescriptor;
 extern const std::array<std::uint8_t, 64> kMsOsCompatId;
 extern const std::array<std::uint8_t, 64> kTemplateReport09;
 extern const std::array<std::uint8_t, 64> kTemplateReport05;
 extern const CannedResponse kCannedResponses[];
 extern const std::size_t kCannedResponseCount;
+extern const AudioFeatureUnit kAudioFeatureUnits[];
+extern const std::size_t kAudioFeatureUnitCount;
 
 }  // namespace pad2link::usb_emu::data

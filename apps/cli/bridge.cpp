@@ -1,9 +1,12 @@
 // pad2link-cli bridge --ble: connects the controller over Bluetooth, exports the virtual USB
 // controller on 127.0.0.1, bridges them, and attaches the virtual controller with usbip-win2.
-// Steam, SDL and DirectInput then see a Switch 2 Pro Controller plugged over USB. Windows only.
+// Steam, SDL and DirectInput then see a Switch 2 Pro Controller plugged over USB, and Windows its
+// headphones: what Windows plays on them goes to the headset on the controller's jack (Opus, in
+// the console's format). Windows only.
 #include "bridge.hpp"
 
 #include <windows.h>
+#include <timeapi.h>
 
 #include <atomic>
 #include <chrono>
@@ -16,9 +19,12 @@
 #include <thread>
 
 #include "cli_util.hpp"
+#include "pad2link/audio_win/headset_streamer.hpp"
 #include "pad2link/ble_win/ble_transport.hpp"
 #include "pad2link/bridge/bridge.hpp"
+#include "pad2link/bridge/pcm_fifo.hpp"
 #include "pad2link/protocol/commands.hpp"
+#include "pad2link/protocol/ids.hpp"
 #include "pad2link/transport/setup.hpp"
 #include "pad2link/usb_emu/server.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
@@ -38,6 +44,7 @@ struct Options {
     int player = 1;
     bool attach = true;
     bool align_others = false;
+    bool low_latency = true;  // ThroughputOptimized (15 ms); off with the fast link (7.5 ms bond)
     bool pro_report = true;  // start on report 0x09 (DirectInput); Steam switches to 0x05
     bool trace = false;
     bool raw_y = false;  // keep report 0x09's Nintendo vertical axes for DirectInput too
@@ -60,6 +67,8 @@ bool parse(int argc, char** argv, Options& o) {
             o.attach = false;
         } else if (arg == "--align-others") {
             o.align_others = true;
+        } else if (arg == "--no-low-latency") {
+            o.low_latency = false;
         } else if (arg == "--trace") {
             o.trace = true;
         } else if (arg == "--raw-y") {
@@ -103,7 +112,8 @@ int cmd_bridge_ble(int argc, char** argv) {
     Options options;
     if (!parse(argc, argv, options)) {
         std::fprintf(stderr, "Usage: pad2link-cli bridge --ble [--scan N] [--seconds N] [--port N] [--player 1-8]\n"
-                             "                             [--report 05|09] [--align-others] [--raw-y] [--trace] [--no-attach]\n");
+                             "                             [--report 05|09] [--align-others] [--no-low-latency] [--raw-y] [--trace]\n"
+                             "                             [--no-attach]\n");
         return 2;
     }
     std::mutex print_mutex;
@@ -141,7 +151,9 @@ int cmd_bridge_ble(int argc, char** argv) {
     const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(options.player - 1)];
     const auto init = transport::initialize_ble(*ble, pattern);
     say("Bluetooth start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) + " commands answered");
-    ble->request_low_latency();
+    if (options.low_latency) {
+        ble->request_low_latency();
+    }
     std::unique_ptr<ble_win::LinkAlignment> alignment;
     if (options.align_others) {
         alignment = ble_win::align_other_links(found->address, error);
@@ -153,6 +165,39 @@ int cmd_bridge_ble(int argc, char** argv) {
     bridge.on_log(say);
     bridge.set_trace(options.trace);
     bridge.set_directinput_vertical_axes(!options.raw_y);
+
+    // Headphones: the host's PCM (one 192-byte packet per ms) -> FIFO -> software volume ->
+    // Opus -> ...2b06, while the host plays on them (the bridge sends the headset sequence).
+    bridge::PcmFifo headphones;
+    device.on_headphone_audio([&headphones](proto::ByteSpan pcm) { headphones.push(pcm); });
+    audio_win::HeadsetStreamer streamer;
+    const auto read_headphones = [&headphones, &device](std::int16_t* pcm) {
+        if (!headphones.read_frame(pcm)) {
+            return false;
+        }
+        const double gain = device.audio_level(usb_emu::AudioStream::Headphones).gain();
+        if (gain < 0.999) {
+            for (std::size_t i = 0; i < bridge::PcmFifo::kFramePairs * 2; ++i) {
+                pcm[i] = static_cast<std::int16_t>(pcm[i] * gain);
+            }
+        }
+        return true;
+    };
+    bridge.on_headset([&](bool stream) {
+        if (!stream) {
+            streamer.stop();
+            say("headset: stream stopped");
+            return;
+        }
+        headphones.clear();
+        std::string stream_error;
+        if (streamer.start([&ble](proto::ByteSpan half) { return ble->write_characteristic(proto::gatt::kHeadsetOutput, half); },
+                           read_headphones, stream_error)) {
+            say("headset: streaming what Windows plays on the controller's headphones");
+        } else {
+            say("headset: " + stream_error);
+        }
+    });
     if (!bridge.start(error)) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
@@ -181,6 +226,7 @@ int cmd_bridge_ble(int argc, char** argv) {
         });
     }
 
+    timeBeginPeriod(1);  // isochronous completions every few ms
     say("bridge running (Enter to stop)");
     auto next_status = Clock::now() + std::chrono::seconds(2);
     std::size_t last_reports = 0;
@@ -200,6 +246,19 @@ int cmd_bridge_ble(int argc, char** argv) {
                           hz, b.report_id, b.vertical_axes_corrected ? " (Y for DirectInput)" : "", b.commands_forwarded, b.commands_cached, b.commands_local, b.commands_blocked,
                           b.commands_unanswered, b.rumble, s.in_completed, server.client_attached() ? "" : " (not attached)");
             say(text);
+            if (b.headset) {
+                const auto a = streamer.stats();
+                const auto level = device.audio_level(usb_emu::AudioStream::Headphones);
+                std::snprintf(text, sizeof(text),
+                              "headset: audio %llu, idle %llu, write errors %llu, late %llu | FIFO %.0f ms, underruns %llu, "
+                              "dropped %llu ms | volume %.1f dB%s | USB iso %zu",
+                              static_cast<unsigned long long>(a.audio), static_cast<unsigned long long>(a.idle),
+                              static_cast<unsigned long long>(a.write_errors), static_cast<unsigned long long>(a.late),
+                              headphones.buffered_ms(), static_cast<unsigned long long>(headphones.underruns()),
+                              static_cast<unsigned long long>(headphones.dropped_ms()), level.volume_db(),
+                              level.mute ? " (muted)" : "", s.iso);
+                say(text);
+            }
             last_reports = b.reports;
             last_status = now;
             next_status = now + std::chrono::seconds(2);
@@ -208,8 +267,9 @@ int cmd_bridge_ble(int argc, char** argv) {
     if (!ble->connected()) {
         say("controller disconnected: " + ble->last_error());
     }
-    bridge.stop();
+    bridge.stop();  // stops the headset stream too
     server.stop();  // usbip-win2 sees the connection close and detaches the virtual controller
+    timeEndPeriod(1);
     if (attacher.joinable()) {
         attacher.join();
     }

@@ -12,6 +12,11 @@
 //            following one (the left stick got the gyro block). Other commands get the
 //            controller's answer if it comes within kForwardDeadlineMs, else the captured answer.
 //   rumble   host output report 0x02 -> controller, newest report wins.
+//   headset  the host opens the virtual headphones (interface 3, alternate setting 1) -> the
+//            console's headset sequence to the controller (18/04 01, 18/03 07, 17/02), sent on
+//            the command thread between host commands and never answered to the host -> the
+//            app is told to stream (on_headset); closing them stops the stream, then 18/04 00.
+//            The audio itself (PCM from the virtual device -> Opus -> ...2b06) is the app's.
 //
 // DirectInput reads report 0x09 through the real HID descriptor (Y and Rz as 0..4095) and
 // expects "up" to be the small values, but the controller sends "up" as the large ones, so both
@@ -42,6 +47,8 @@ public:
     static constexpr unsigned kForwardDeadlineMs = 80;  // SDL waits 100 ms for an answer
 
     using LogHandler = std::function<void(const std::string&)>;
+    // true: the controller accepted the headset sequence, stream now; false: stop streaming.
+    using HeadsetHandler = std::function<void(bool stream)>;
 
     Bridge(transport::Transport& controller, usb_emu::Switch2Device& device);
     ~Bridge();
@@ -53,6 +60,8 @@ public:
     void stop();
 
     void on_log(LogHandler handler);
+    // Called on the command thread. Set before start().
+    void on_headset(HeadsetHandler handler);
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);
     // Vertical axes of report 0x09 in DirectInput's convention (on by default).
@@ -66,6 +75,7 @@ public:
         std::size_t commands_blocked = 0;
         std::size_t commands_unanswered = 0;  // answered from the capture or acknowledged
         std::size_t rumble = 0;
+        bool headset = false;  // the controller's headphone output is on
         std::uint8_t report_id = 0;
         bool vertical_axes_corrected = false;  // report 0x09 currently rewritten for DirectInput
     };

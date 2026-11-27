@@ -14,8 +14,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -97,6 +100,23 @@ struct PendingIn {
     std::size_t length;
 };
 
+using Clock = std::chrono::steady_clock;
+
+// An isochronous URB, completed when its last packet's frame is over (real time: one packet per
+// 1 ms frame at full speed). That pace is what keeps the host's audio stream in step.
+struct PendingIso {
+    std::uint32_t seqnum;
+    std::uint32_t endpoint;
+    bool in;
+    Clock::time_point due;
+    std::int32_t start_frame;
+    std::vector<IsoPacket> packets;
+};
+
+// A stream whose timeline fell this far behind (the host stopped and restarted it) starts again
+// from now.
+constexpr auto kIsoRestart = std::chrono::milliseconds(20);
+
 }  // namespace
 
 struct UsbipServer::Impl {
@@ -113,6 +133,75 @@ struct UsbipServer::Impl {
     std::deque<PendingIn> pending;
     Stats counters;
     LogHandler log_handler;
+
+    // Isochronous URBs (under `mutex`), completed by `iso_thread`.
+    std::vector<PendingIso> iso;
+    std::map<std::uint32_t, Clock::time_point> iso_next;  // per endpoint and direction
+    Clock::time_point attached_at{};
+    std::condition_variable iso_wake;
+    std::thread iso_thread;
+
+    void schedule_iso(const CmdSubmit& submit, std::vector<IsoPacket> packets) {
+        const auto now = Clock::now();
+        // Full speed: one packet per 1 ms frame, the device's isochronous endpoints having
+        // bInterval 1. The URB's interval field is not used: with usbip-win2 the audio then
+        // played at a quarter of its pace (27/11/2026).
+        constexpr auto frame = std::chrono::milliseconds(1);
+        std::string started;
+        {
+            std::lock_guard lock(mutex);
+            const std::uint32_t key = submit.endpoint | (submit.direction == kDirIn ? 0x80u : 0u);
+            auto& next = iso_next[key];
+            if (next < now - kIsoRestart) {
+                next = now;
+                started = "isochronous " + std::string(submit.direction == kDirIn ? "IN" : "OUT") + " endpoint " +
+                          std::to_string(submit.endpoint) + " (re)started: " + std::to_string(packets.size()) +
+                          " packets of " + std::to_string(packets.empty() ? 0 : packets.front().length) +
+                          " bytes per URB, URB interval " + std::to_string(submit.interval) + ", flags " +
+                          std::to_string(submit.transfer_flags);
+            }
+            const auto start = next;
+            next += frame * static_cast<long long>(packets.size());
+            const auto start_frame = static_cast<std::int32_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(start - attached_at).count());
+            iso.push_back({submit.seqnum, submit.endpoint, submit.direction == kDirIn, next, start_frame, std::move(packets)});
+            iso_wake.notify_one();
+        }
+        if (!started.empty()) {
+            log(started);  // outside the lock: log() takes it
+        }
+    }
+
+    void iso_loop() {
+        std::unique_lock lock(mutex);
+        while (running) {
+            if (iso.empty()) {
+                iso_wake.wait(lock);
+                continue;
+            }
+            const auto first = std::min_element(iso.begin(), iso.end(),
+                                                [](const PendingIso& a, const PendingIso& b) { return a.due < b.due; });
+            if (first->due > Clock::now()) {
+                iso_wake.wait_until(lock, first->due);
+                continue;
+            }
+            PendingIso done = std::move(*first);
+            iso.erase(first);
+            std::vector<std::uint8_t> data;
+            if (done.in) {
+                for (auto& packet : done.packets) {
+                    const auto bytes = device.take_microphone_packet(packet.length);
+                    data.insert(data.end(), bytes.begin(), bytes.end());
+                    packet.actual_length = packet.length;
+                    packet.status = kStatusOk;
+                }
+            }
+            if (client != kNoSocket) {
+                write_all(client, encode_ret_submit_iso(done.seqnum, kStatusOk, done.start_frame, done.packets, data));
+                ++counters.iso;
+            }
+        }
+    }
 
     void log(const std::string& message) {
         LogHandler handler;
@@ -192,6 +281,7 @@ struct UsbipServer::Impl {
         {
             std::lock_guard lock(mutex);
             client = s;
+            attached_at = Clock::now();
             write_all(s, encode_import_reply(&device.exported()));
         }
         log("device attached");
@@ -200,6 +290,8 @@ struct UsbipServer::Impl {
             std::lock_guard lock(mutex);
             client = kNoSocket;
             pending.clear();
+            iso.clear();
+            iso_next.clear();
         }
         log("device detached");
     }
@@ -221,9 +313,16 @@ struct UsbipServer::Impl {
                 const auto it = std::find_if(pending.begin(), pending.end(), [&](const PendingIn& p) {
                     return p.seqnum == cmd->unlink.unlink_seqnum;
                 });
-                const bool found = it != pending.end();
-                if (found) {
+                const auto iso_it = std::find_if(iso.begin(), iso.end(), [&](const PendingIso& p) {
+                    return p.seqnum == cmd->unlink.unlink_seqnum;
+                });
+                const bool found = it != pending.end() || iso_it != iso.end();
+                if (it != pending.end()) {
                     pending.erase(it);
+                } else if (iso_it != iso.end()) {
+                    iso.erase(iso_it);
+                }
+                if (found) {
                     ++counters.unlinked;
                 }
                 write_all(s, encode_ret_unlink(cmd->unlink.seqnum, found ? kStatusUnlinked : kStatusOk));
@@ -236,13 +335,21 @@ struct UsbipServer::Impl {
                 return;
             }
             if (submit.number_of_packets > 0) {
-                // Isochronous descriptors follow: not used by this device.
-                std::vector<std::uint8_t> iso(static_cast<std::size_t>(submit.number_of_packets) * 16);
-                if (!read_exact(s, iso.data(), iso.size())) {
+                // Isochronous (the audio streams): the descriptors follow the OUT payload.
+                std::vector<std::uint8_t> descriptors(static_cast<std::size_t>(submit.number_of_packets) * kIsoPacketDescriptorSize);
+                if (!read_exact(s, descriptors.data(), descriptors.size())) {
                     return;
                 }
-                std::lock_guard lock(mutex);
-                write_all(s, encode_ret_submit(submit.seqnum, kStatusStall, 0, {}));
+                auto packets = parse_iso_packets(descriptors);
+                if (submit.direction == kDirOut) {
+                    for (auto& packet : packets) {
+                        if (static_cast<std::size_t>(packet.offset) + packet.length <= payload.size()) {
+                            device.out_transfer(submit.endpoint, ByteSpan(payload.data() + packet.offset, packet.length));
+                            packet.actual_length = packet.length;
+                        }
+                    }
+                }
+                schedule_iso(submit, std::move(packets));
                 continue;
             }
             if (submit.endpoint == 0) {
@@ -297,6 +404,12 @@ bool UsbipServer::start(std::string& error) {
         error = "cannot create the server socket (error " + std::to_string(last_socket_error()) + ")";
         return false;
     }
+#ifndef _WIN32
+    // Restarting right after a stop: the last connection may still be in TIME_WAIT. (On Windows
+    // SO_REUSEADDR would let another program take the port: not used.)
+    int reuse = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+#endif
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_port = htons(impl_->port);
@@ -310,6 +423,7 @@ bool UsbipServer::start(std::string& error) {
     impl_->listener = s;
     impl_->running = true;
     impl_->thread = std::thread([impl = impl_.get()] { impl->accept_loop(); });
+    impl_->iso_thread = std::thread([impl = impl_.get()] { impl->iso_loop(); });
     return true;
 }
 
@@ -335,6 +449,13 @@ void UsbipServer::stop() {
     close_socket(impl_->listener);
     if (impl_->thread.joinable()) {
         impl_->thread.join();
+    }
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->iso_wake.notify_all();
+    }
+    if (impl_->iso_thread.joinable()) {
+        impl_->iso_thread.join();
     }
 }
 

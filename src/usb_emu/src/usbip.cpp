@@ -163,6 +163,44 @@ std::vector<std::uint8_t> encode_ret_submit(std::uint32_t seqnum, std::int32_t s
     return w.take();
 }
 
+std::vector<IsoPacket> parse_iso_packets(ByteSpan raw) {
+    std::vector<IsoPacket> packets;
+    for (std::size_t i = 0; i + kIsoPacketDescriptorSize <= raw.size(); i += kIsoPacketDescriptorSize) {
+        packets.push_back({be32(raw, i), be32(raw, i + 4), be32(raw, i + 8), static_cast<std::int32_t>(be32(raw, i + 12))});
+    }
+    return packets;
+}
+
+std::vector<std::uint8_t> encode_ret_submit_iso(std::uint32_t seqnum, std::int32_t status, std::int32_t start_frame,
+                                                const std::vector<IsoPacket>& packets, ByteSpan data) {
+    std::uint32_t actual = 0;
+    std::int32_t errors = 0;
+    for (const auto& p : packets) {
+        actual += p.actual_length;
+        errors += p.status != 0 ? 1 : 0;
+    }
+    Writer w;
+    w.u32(kRetSubmit);
+    w.u32(seqnum);
+    w.u32(0);  // devid, direction, ep: zero in replies
+    w.u32(0);
+    w.u32(0);
+    w.s32(status);
+    w.s32(static_cast<std::int32_t>(actual));
+    w.s32(start_frame);
+    w.s32(static_cast<std::int32_t>(packets.size()));
+    w.s32(errors);
+    w.zeros(8);  // padding (setup)
+    w.bytes(data);
+    for (const auto& p : packets) {
+        w.u32(p.offset);
+        w.u32(p.length);
+        w.u32(p.actual_length);
+        w.s32(p.status);
+    }
+    return w.take();
+}
+
 std::vector<std::uint8_t> encode_ret_unlink(std::uint32_t seqnum, std::int32_t status) {
     Writer w;
     w.u32(kRetUnlink);
