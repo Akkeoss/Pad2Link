@@ -9,6 +9,9 @@ OUTPUT over Bluetooth, each one carrying a tone at its own frequency.
     python3 tools/audio/headset_probe_plan.py --7fdf build/headset-plan-7fdf.txt
     python3 tools/audio/headset_probe_plan.py --b380 build/headset-plan-b380.txt
     python3 tools/audio/headset_probe_plan.py --audio-cmds build/headset-plan-cmds.txt
+    python3 tools/audio/headset_probe_plan.py --audio-cmd 17 03 [payload] build/session/inbox/z-17-03.plan
+    python3 tools/audio/headset_probe_plan.py --lc3 2b06 build/session/inbox/lc3-2b06.plan
+    PAD2LINK_LC3=/path/to/liblc3.so python3 tools/audio/headset_probe_plan.py --lc3plus 2b06 OUT.plan
 
 The headset's microphone hears its own earpiece: while the plan plays, `headset-probe` records
 the microphone, and tools/audio/headset_probe_analyze.py looks for each variant's frequency.
@@ -39,6 +42,19 @@ offsets, each with 5 ms Opus frames and with halves of 20 ms packets.
 --audio-cmds: the undocumented subcommands of the audio families 17 and 18, one at a time (the
 CLI accepts only commands 17 and 18, after the safety check), each followed by 5 ms Opus frames
 on 2b06 and on b380 (audio right after the empty command header). Ends with the console values.
+
+--audio-cmd CMD SUB [PAYLOAD] OUT: the same for one command, as a plan for `session` (starts with
+the console audio setup, `A`), so that a command crashing the controller loses only its plan.
+
+--lc3 2b06|b380 OUT: LC3 instead of Opus (an inference from latency measurements says the jack
+uses LC3), encoded with liblc3 (Ubuntu liblc3-1): 48 kHz, 10 ms and 7.5 ms frames, mono and
+stereo, 50 and 100 bytes, in the [00 state len] + data layout (b380: after its empty command
+header). A session plan with the console audio setup.
+
+--lc3plus 2b06|b380 OUT: LC3plus 5 ms frames (240 samples, as 17/02 announces), mono and
+stereo (one channel per write with states 0F/07, or both channels in one write), 40 to 60
+bytes. Needs a liblc3 built with LC3plus (current google/liblc3; Ubuntu's 1.0.4 has only
+7.5 and 10 ms): point PAD2LINK_LC3 to it.
 """
 
 from __future__ import annotations
@@ -46,6 +62,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -275,11 +292,11 @@ def plan_b380() -> tuple[list[str], int, int]:
     return lines, t, index
 
 
-def plan_audio_commands() -> tuple[list[str], int, int]:
+def plan_audio_commands(commands=None) -> tuple[list[str], int, int]:
     lines = ["# headset-probe, audio commands: V <ms> <index> <Hz> <name> / C <ms> <cmd> <sub> <payload> / W ..."]
     t, index = 1000, 0
-    commands = [("17", "01", ""), ("17", "03", ""), ("17", "04", ""), ("18", "02", ""), ("18", "04", ""),
-                ("17", "01", "01"), ("18", "02", "07")]
+    commands = commands or [("17", "01", ""), ("17", "03", ""), ("17", "04", ""), ("18", "02", ""), ("18", "04", ""),
+                            ("17", "01", "01"), ("18", "02", "07")]
     for cmd, sub, payload in commands:
         for target in ("2b06", "b380"):
             frequency = BASE_HZ + STEP_HZ * index
@@ -295,6 +312,102 @@ def plan_audio_commands() -> tuple[list[str], int, int]:
     lines.append(f"C {t} 17 02 80bb000002f000")
     lines.append(f"C {t + 50} 18 03 07")
     return lines, t + 200, index
+
+
+def lc3_frames(channels: int, frame_us: int, nbytes: int, frequency: float, milliseconds: int) -> list[bytes]:
+    """LC3 frames from liblc3, 48 kHz; stereo frames are the left then the right channel frame."""
+    lib = ctypes.CDLL(os.environ.get("PAD2LINK_LC3") or ctypes.util.find_library("lc3") or "liblc3.so.1")
+    lib.lc3_encoder_size.restype = ctypes.c_uint
+    lib.lc3_encoder_size.argtypes = [ctypes.c_int, ctypes.c_int]
+    lib.lc3_setup_encoder.restype = ctypes.c_void_p
+    lib.lc3_setup_encoder.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+    lib.lc3_encode.restype = ctypes.c_int
+    lib.lc3_encode.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+    samples = RATE * frame_us // 1_000_000
+    memories = [ctypes.create_string_buffer(lib.lc3_encoder_size(frame_us, RATE)) for _ in range(channels)]
+    encoders = [lib.lc3_setup_encoder(frame_us, RATE, RATE, m) for m in memories]
+    if not all(encoders):
+        raise RuntimeError("lc3_setup_encoder failed")
+    pcm = (ctypes.c_int16 * samples)()
+    out = ctypes.create_string_buffer(400)
+    frames = []
+    for n in range(milliseconds * 1000 // frame_us):
+        for i in range(samples):
+            pcm[i] = int(0.5 * 32767 * math.sin(2 * math.pi * frequency * (n * samples + i) / RATE))
+        frame = b""
+        for encoder in encoders:
+            if lib.lc3_encode(ctypes.c_void_p(encoder), 0, pcm, 1, nbytes, out) != 0:  # 0 = LC3_PCM_FORMAT_S16
+                raise RuntimeError("lc3_encode failed")
+            frame += out.raw[:nbytes]
+        frames.append(frame)
+    return frames
+
+
+def plan_lc3(target: str) -> tuple[list[str], int, int]:
+    lines = [f"# headset-probe, LC3 on {target}: V <ms> <index> <Hz> <name> / W <ms> <char> <hex>", "A"]
+    t, index = 1000, 0
+    head = bytes([0x00]) if target == "2b06" else bytes(9)  # b380: 00 + empty command header
+    # (name, channels, frame us, bytes per channel, states)
+    configs = [
+        ("10 ms mono 50 B", 1, 10000, 50, (0x0F, 0x07)),
+        ("10 ms mono 50 B, state 0F", 1, 10000, 50, (0x0F,)),
+        ("10 ms mono 100 B", 1, 10000, 100, (0x0F,)),
+        ("10 ms stereo 2x50 B", 2, 10000, 50, (0x0F,)),
+        ("10 ms stereo 2x40 B", 2, 10000, 40, (0x0F,)),
+        ("7.5 ms mono 50 B", 1, 7500, 50, (0x0F, 0x07)),
+        ("7.5 ms stereo 2x50 B", 2, 7500, 50, (0x0F,)),
+        ("10 ms mono 60 B", 1, 10000, 60, (0x0F,)),
+    ]
+    for name, channels, frame_us, nbytes, states in configs:
+        frequency = BASE_HZ + STEP_HZ * index
+        lines.append(f"V {t} {index} {frequency} {target} LC3 48 kHz {name}")
+        for n, frame in enumerate(lc3_frames(channels, frame_us, nbytes, frequency, TONE_MS)):
+            state = states[n % len(states)]
+            ms = t + (n * frame_us) // 1000
+            lines.append(f"W {ms} {target} {(head + bytes([state, len(frame)]) + frame).hex()}")
+        t += TONE_MS + GAP_MS
+        index += 1
+    return lines, t, index
+
+
+def plan_lc3plus(target: str) -> tuple[list[str], int, int]:
+    lines = [f"# headset-probe, LC3plus 5 ms on {target}: V <ms> <index> <Hz> <name> / W <ms> <char> <hex>", "A"]
+    t, index = 1000, 0
+    head = bytes([0x00]) if target == "2b06" else bytes(9)  # b380: 00 + empty command header
+
+    def add(name: str, writes_per_frame):
+        nonlocal t, index
+        frequency = BASE_HZ + STEP_HZ * index
+        lines.append(f"V {t} {index} {frequency} {target} LC3plus 48 kHz {name}")
+        for ms, payload in writes_per_frame(frequency):
+            lines.append(f"W {t + ms} {target} {(head + payload).hex()}")
+        t += TONE_MS + GAP_MS
+        index += 1
+
+    def mono(nbytes, states):
+        def build(frequency):
+            for n, frame in enumerate(lc3_frames(1, 5000, nbytes, frequency, TONE_MS)):
+                yield 5 * n, bytes([states[n % len(states)], len(frame)]) + frame
+        return build
+
+    def stereo_split(frequency):
+        for n, frame in enumerate(lc3_frames(2, 5000, 50, frequency, TONE_MS)):
+            yield 5 * n, bytes([0x0F, 50]) + frame[:50]
+            yield 5 * n, bytes([0x07, 50]) + frame[50:]
+
+    def stereo_joint(frequency):
+        for n, frame in enumerate(lc3_frames(2, 5000, 50, frequency, TONE_MS)):
+            yield 5 * n, bytes([0x0F, len(frame)]) + frame
+
+    add("5 ms mono 50 B, state 0F", mono(50, (0x0F,)))
+    add("5 ms mono 50 B, states 0F/07", mono(50, (0x0F, 0x07)))
+    add("5 ms stereo, L then R in two writes (0F, 07)", stereo_split)
+    add("5 ms stereo, L+R in one write (100 B)", stereo_joint)
+    add("5 ms mono 40 B, state 0F", mono(40, (0x0F,)))
+    add("5 ms mono 60 B, state 0F", mono(60, (0x0F,)))
+    add("5 ms mono 50 B, state 07", mono(50, (0x07,)))
+    add("5 ms mono 50 B, state 05", mono(50, (0x05,)))
+    return lines, t, index
 
 
 def plan_sweep() -> tuple[list[str], int, int]:
@@ -326,6 +439,41 @@ def plan_sweep() -> tuple[list[str], int, int]:
 
 
 def main() -> int:
+    if "--lc3plus" in sys.argv:
+        rest = sys.argv[sys.argv.index("--lc3plus") + 1:]
+        if len(rest) != 2 or rest[0] not in ("2b06", "b380"):
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        lines, t, index = plan_lc3plus(rest[0])
+        lines.append(f"E {t + 1000}")
+        Path(rest[1]).parent.mkdir(parents=True, exist_ok=True)
+        Path(rest[1]).write_text("\n".join(lines) + "\n")
+        print(f"LC3plus on {rest[0]}: {index} variants, {t / 1000:.1f} s -> {rest[1]}")
+        return 0
+    if "--lc3" in sys.argv:
+        rest = sys.argv[sys.argv.index("--lc3") + 1:]
+        if len(rest) != 2 or rest[0] not in ("2b06", "b380"):
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        lines, t, index = plan_lc3(rest[0])
+        lines.append(f"E {t + 1000}")
+        Path(rest[1]).parent.mkdir(parents=True, exist_ok=True)
+        Path(rest[1]).write_text("\n".join(lines) + "\n")
+        print(f"LC3 on {rest[0]}: {index} variants, {t / 1000:.1f} s -> {rest[1]}")
+        return 0
+    if "--audio-cmd" in sys.argv:
+        rest = sys.argv[sys.argv.index("--audio-cmd") + 1:]
+        if len(rest) not in (3, 4):
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        cmd, sub, payload, out = (rest[0], rest[1], rest[2] if len(rest) == 4 else "", rest[-1])
+        lines, t, index = plan_audio_commands([(cmd, sub, payload)])
+        lines.insert(1, "A")
+        lines.append(f"E {t + 1000}")
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text("\n".join(lines) + "\n")
+        print(f"{cmd}/{sub} {payload or '(no data)'}: {index} variants, {t / 1000:.1f} s -> {out}")
+        return 0
     if "--audio-cmds" in sys.argv:
         args = [a for a in sys.argv[1:] if a != "--audio-cmds"]
         lines, t, index = plan_audio_commands()

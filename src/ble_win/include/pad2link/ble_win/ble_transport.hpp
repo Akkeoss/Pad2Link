@@ -135,14 +135,15 @@ public:
     // Current connection interval in milliseconds, if Windows exposes it.
     [[nodiscard]] virtual std::optional<double> connection_interval_ms() = 0;
 
-    // Diagnostics: subscribes to any notifying characteristic of the controller service (one at
-    // a time, besides the input channel). `report_rate`, when set, is first written to its
+    // Diagnostics: subscribes to a notifying characteristic of the controller service, besides
+    // the input channel; several may be listened to at once (listening again to the same one
+    // replaces its handler). `report_rate`, when set, is first written to its
     // "report rate" descriptor (679d5510-...), as the console does with 85 00 for report 0x09.
     // `handler` gets the raw notification and its arrival time, on a WinRT thread.
     using RawHandler = std::function<void(protocol::ByteSpan, transport::Clock::time_point)>;
     virtual bool listen(std::string_view uuid, std::optional<std::array<std::uint8_t, 2>> report_rate,
                         RawHandler handler) = 0;
-    virtual void stop_listening() = 0;
+    virtual void stop_listening() = 0;  // every listener
 
     // Experiment: uncached GATT service discovery. Windows asks for 7.5-20 ms while it discovers
     // services (HCI trace, 25/11/2026); repeating it may keep that range.

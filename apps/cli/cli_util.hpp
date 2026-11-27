@@ -11,6 +11,14 @@
 
 namespace pad2link::cli {
 
+// One hexadecimal digit, or -1.
+inline int hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
 // 48-bit Bluetooth address as "AA:BB:CC:DD:EE:FF".
 inline std::string format_address(std::uint64_t address) {
     char text[18];

@@ -18,12 +18,15 @@
 #include "pad2link/version.hpp"
 #include "virtual.hpp"
 
+#include "cli_util.hpp"
+
 #ifdef _WIN32
 #include <windows.h>
 
 #include "bridge.hpp"
 #include "dump.hpp"
 #include "hci.hpp"
+#include "session.hpp"
 #endif
 
 namespace proto = pad2link::protocol;
@@ -51,6 +54,7 @@ int usage() {
         "                          [--init full|leds|none] [--with-05] [--rediscover MS] [--scan N]\n"
         "  pad2link-cli report-scan --ble [--char b379|b380] [--max OFFSET] [--scan N]\n"
         "  pad2link-cli flash-read --usb|--ble --start ADDR --length N --out FILE   (read-only, private ranges refused)\n"
+        "  pad2link-cli session --ble [--dir DIR] [--scan N]   (runs probe plans dropped into DIR/inbox)\n"
         "  pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--watch 7fde|d3bd] [--from N] [--scan N]\n"
         "  pad2link-cli notify --ble <characteristic uuid> [--seconds N] [--rate 85|none|XXXX] [--scan N]\n"
         "  pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N] [--any-host]\n"
@@ -62,13 +66,6 @@ int usage() {
     return 2;
 }
 
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
 std::optional<std::vector<std::uint8_t>> parse_hex(int argc, char** argv, int first) {
     std::string digits;
     for (int i = first; i < argc; ++i) {
@@ -76,7 +73,7 @@ std::optional<std::vector<std::uint8_t>> parse_hex(int argc, char** argv, int fi
             if (std::isspace(static_cast<unsigned char>(*p)) != 0 || *p == ':' || *p == ',') {
                 continue;
             }
-            if (hex_digit(*p) < 0) {
+            if (pad2link::cli::hex_value(*p) < 0) {
                 return std::nullopt;
             }
             digits.push_back(*p);
@@ -88,7 +85,7 @@ std::optional<std::vector<std::uint8_t>> parse_hex(int argc, char** argv, int fi
     std::vector<std::uint8_t> out;
     out.reserve(digits.size() / 2);
     for (std::size_t i = 0; i < digits.size(); i += 2) {
-        out.push_back(static_cast<std::uint8_t>(hex_digit(digits[i]) * 16 + hex_digit(digits[i + 1])));
+        out.push_back(static_cast<std::uint8_t>(pad2link::cli::hex_value(digits[i]) * 16 + pad2link::cli::hex_value(digits[i + 1])));
     }
     return out;
 }
@@ -238,6 +235,9 @@ int main(int argc, char** argv) {
     }
     if (command == "flash-read") {
         return pad2link::cli::cmd_flash_read(argc, argv);
+    }
+    if (command == "session" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
+        return pad2link::cli::cmd_session(argc, argv);
     }
     if (command == "headset-probe" && argc >= 3 && std::string_view(argv[2]) == "--ble") {
         return pad2link::cli::cmd_headset_probe(argc, argv);

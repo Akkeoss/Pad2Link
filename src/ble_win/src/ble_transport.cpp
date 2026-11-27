@@ -272,8 +272,8 @@ public:
     bool listen(std::string_view uuid, std::optional<std::array<std::uint8_t, 2>> report_rate,
                 RawHandler handler) override {
         std::lock_guard lock(listen_mutex_);
-        stop_listening_locked();
         const auto wanted = parse_uuid(uuid);
+        stop_listener_locked(wanted);
         const auto found = std::find_if(all_characteristics_.begin(), all_characteristics_.end(),
                                         [&wanted](const Characteristic& c) { return c.Uuid() == wanted; });
         if (found == all_characteristics_.end()) {
@@ -299,21 +299,22 @@ public:
                     return false;
                 }
             }
-            listen_handler_ = std::move(handler);
-            listen_token_ = found->ValueChanged([this](const Characteristic&, const GattValueChangedEventArgs& args) {
+            // The handler is shared with the WinRT delegate, which may still run while stopping.
+            auto shared = std::make_shared<RawHandler>(std::move(handler));
+            const auto token = found->ValueChanged([shared](const Characteristic&, const GattValueChangedEventArgs& args) {
                 const auto received_at = transport::Clock::now();
                 const auto bytes = to_bytes(args.CharacteristicValue());
-                if (listen_handler_) {
-                    listen_handler_(proto::ByteSpan(bytes.data(), bytes.size()), received_at);
+                if (*shared) {
+                    (*shared)(proto::ByteSpan(bytes.data(), bytes.size()), received_at);
                 }
             });
             std::string error;
             if (!enable_notifications(*found, error)) {
-                found->ValueChanged(listen_token_);
+                found->ValueChanged(token);
                 set_error(error);
                 return false;
             }
-            listening_ = *found;
+            listeners_.push_back(Listener{*found, token});
             return true;
         } catch (const winrt::hresult_error& e) {
             set_error(describe("cannot listen to the characteristic", e));
@@ -323,7 +324,9 @@ public:
 
     void stop_listening() override {
         std::lock_guard lock(listen_mutex_);
-        stop_listening_locked();
+        while (!listeners_.empty()) {
+            stop_listener_locked(listeners_.back().characteristic.Uuid());
+        }
     }
 
     bool write_characteristic(std::string_view uuid, proto::ByteSpan data, bool with_response) override {
@@ -534,19 +537,21 @@ private:
     }
 
     // Caller holds listen_mutex_.
-    void stop_listening_locked() {
-        if (!listening_) {
+    void stop_listener_locked(const winrt::guid& uuid) {
+        const auto it = std::find_if(listeners_.begin(), listeners_.end(),
+                                     [&uuid](const Listener& l) { return l.characteristic.Uuid() == uuid; });
+        if (it == listeners_.end()) {
             return;
         }
         try {
-            listening_.ValueChanged(listen_token_);
-            listening_.WriteClientCharacteristicConfigurationDescriptorAsync(
-                          GattClientCharacteristicConfigurationDescriptorValue::None)
+            it->characteristic.ValueChanged(it->token);
+            it->characteristic
+                .WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue::None)
                 .get();
         } catch (const winrt::hresult_error&) {
             // Disconnected: nothing to switch off.
         }
-        listening_ = nullptr;
+        listeners_.erase(it);
     }
 
     // Caller holds input_mutex_.
@@ -597,10 +602,12 @@ private:
     Characteristic input_pro_headset_{nullptr};
     std::vector<Characteristic> all_characteristics_;
 
+    struct Listener {
+        Characteristic characteristic{nullptr};
+        winrt::event_token token{};
+    };
     std::mutex listen_mutex_;
-    Characteristic listening_{nullptr};
-    winrt::event_token listen_token_{};
-    RawHandler listen_handler_;
+    std::vector<Listener> listeners_;
     Characteristic input_{nullptr};  // the started one
 
     winrt::event_token status_token_{};

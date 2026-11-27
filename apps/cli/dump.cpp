@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <timeapi.h>
 #include "cli_util.hpp"
+#include "research.hpp"
 #include "stop.hpp"
 
 #include <algorithm>
@@ -918,13 +919,6 @@ int cmd_gatt_ble(int argc, char** argv) {
 
 namespace {
 
-int hex_value(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
 // "85" (default, 85 00 as the console writes for report 0x09), "none", or 4 hex digits.
 bool parse_report_rate(std::string_view text, std::optional<std::array<std::uint8_t, 2>>& rate) {
     if (text == "none") {
@@ -990,66 +984,6 @@ struct StreamStats {
                     gaps[3], gaps[4]);
     }
 };
-
-// Scan (this PC or SYNC), connect without starting the input channel, run the BLE start-up.
-// `align_others`: ask the other Bluetooth LE links for 15 ms too (fewer lost connection events).
-struct Listening {
-    std::unique_ptr<ble_win::BleTransport> ble;
-    std::unique_ptr<ble_win::LinkAlignment> alignment;
-};
-
-// Start-up sent after connecting: the console's sequence (full), player LEDs only (what
-// jony25's tool sends), or nothing.
-enum class InitMode { Full, Leds, None };
-
-Listening connect_for_listening(double scan_seconds, bool align_others = false, bool low_latency = true,
-                                InitMode init_mode = InitMode::Full,
-                                ble_win::InputChannel channel = ble_win::InputChannel::Pro09) {
-    std::string error;
-    const auto adapter = ble_win::default_adapter(error);
-    if (!adapter) {
-        std::fprintf(stderr, "error: %s\n", error.c_str());
-        return {};
-    }
-    install_stop_requests();
-    std::printf("Scanning     up to %.0f s (Enter to cancel): press a button (paired with this PC) or SYNC\n",
-                scan_seconds);
-    std::fflush(stdout);
-    const auto found = ble_win::scan_for_controller(std::chrono::milliseconds(static_cast<long long>(scan_seconds * 1000)),
-                                                    adapter->address, error, [] { return stop_requested(); });
-    if (!found) {
-        std::fprintf(stderr, "error: %s\n", error.c_str());
-        return {};
-    }
-    Listening out;
-    out.ble = ble_win::connect_ble_transport(found->address, channel, error);
-    if (!out.ble) {
-        std::fprintf(stderr, "error: %s\n", error.c_str());
-        return {};
-    }
-    std::printf("Controller   %s, RSSI %d dBm\n", format_address(found->address).c_str(), found->rssi_dbm);
-    if (init_mode == InitMode::Full) {
-        const auto init = transport::initialize_ble(*out.ble, proto::kPlayerLedPatterns[0]);
-        std::printf("Init         console sequence, %zu/%zu commands answered\n", init.answered, init.sent);
-    } else if (init_mode == InitMode::Leds) {
-        const auto leds = proto::make_player_leds(proto::Transport::Bluetooth, proto::kPlayerLedPatterns[0]);
-        const auto answer = out.ble->command(leds.view(), transport::kDefaultCommandTimeoutMs);
-        std::printf("Init         player LEDs only, %s\n", answer ? "answered" : "no answer");
-    } else {
-        std::printf("Init         none\n");
-    }
-    if (low_latency) {
-        (void)out.ble->request_low_latency();
-    }
-    if (align_others) {
-        out.alignment = ble_win::align_other_links(found->address, error);
-        std::printf("Align        %zu other link(s) asked for 15 ms%s\n",
-                    out.alignment ? out.alignment->aligned_count() : 0,
-                    error.empty() ? "" : ("  (" + error + ")").c_str());
-        std::this_thread::sleep_for(2s);
-    }
-    return out;
-}
 
 // Prints every change of the connection interval while waiting. `rediscover_ms` > 0: an
 // uncached service discovery that often (experiment, see BleTransport::rediscover_services).
@@ -1294,10 +1228,9 @@ int cmd_notify_ble(int argc, char** argv) {
 }
 
 // --- pad2link-cli headset-probe --ble -----------------------------------------------------
-// Research on the headset OUTPUT over Bluetooth: plays a plan of writes built by
-// tools/audio/headset_probe_plan.py (candidate formats, one tone frequency each) while recording
-// the headset microphone, which hears its own earpiece. tools/audio/headset_probe_analyze.py
-// then looks for each frequency. Writes only to the two candidate output characteristics.
+// Research on the headset OUTPUT over Bluetooth: plays a plan (see research.hpp; built by
+// tools/audio/headset_probe_plan.py) while recording the headset microphone, which hears its own
+// earpiece. tools/audio/headset_probe_analyze.py then looks for each variant's frequency.
 
 int cmd_headset_probe(int argc, char** argv) {
     double scan_seconds = 120;
@@ -1323,284 +1256,33 @@ int cmd_headset_probe(int argc, char** argv) {
             break;
         }
     }
-    if (plan_path.empty()) {
+    const char* watch_uuid = watch == "7fde" ? proto::gatt::kUnknownInput : watch == "d3bd" ? proto::gatt::kUnknownNotify : nullptr;
+    if (plan_path.empty() || (!watch.empty() && !watch_uuid)) {
         std::fprintf(stderr, "Usage: pad2link-cli headset-probe --ble --plan FILE [--out FILE] [--audio-setup] [--watch 7fde|d3bd]\n"
                              "                                   [--from VARIANT] [--scan N]\n");
         return 2;
     }
-    const std::map<std::string, const char*, std::less<>> watchable = {{"7fde", proto::gatt::kUnknownInput},
-                                                                        {"d3bd", proto::gatt::kUnknownNotify}};
-    if (!watch.empty() && watchable.find(watch) == watchable.end()) {
-        std::fprintf(stderr, "error: --watch accepts 7fde or d3bd\n");
-        return 2;
-    }
-    // b380: the transport only accepts it with an all-zero command header (no command).
-    const std::map<std::string, const char*, std::less<>> allowed = {{"2b06", proto::gatt::kHeadsetOutput},
-                                                                      {"7fdf", proto::gatt::kUnknownOutput},
-                                                                      {"b380", proto::gatt::kUnknownAndCommand}};
-    struct PlannedWrite {
-        long long ms;
-        const char* uuid;  // nullptr: a controller command (`command`, `sub`, `data` = payload)
-        std::vector<std::uint8_t> data;
-        std::uint8_t command = 0, sub = 0;
-    };
-    // Only the console's two audio-related commands may appear in a plan (C lines).
-    const auto plan_command_allowed = [](std::uint8_t command) { return command == 0x17 || command == 0x18; };
-    std::vector<PlannedWrite> writes;
-    std::vector<std::pair<long long, std::string>> variants;
-    long long end_ms = 0;
-    std::ifstream plan(plan_path);
+    std::string error;
+    auto plan = load_probe_plan(plan_path, error);
     if (!plan) {
-        std::fprintf(stderr, "error: cannot read %s\n", plan_path.c_str());
+        std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;
     }
-    for (std::string line; std::getline(plan, line);) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.size() < 3 || line[0] == '#') {
-            continue;
-        }
-        const auto space = line.find(' ', 2);
-        const long long ms = std::atoll(line.c_str() + 2);
-        if (line[0] == 'V' && space != std::string::npos) {
-            variants.emplace_back(ms, line.substr(space + 1));
-        } else if (line[0] == 'E') {
-            end_ms = ms;
-        } else if (line[0] == 'C' && space != std::string::npos) {
-            // C <ms> <command hex> <subcommand hex> [<payload hex>]
-            unsigned command = 0x100, sub = 0x100;
-            std::string payload;
-            std::istringstream fields(line.substr(space + 1));
-            fields >> std::hex >> command >> sub >> payload;
-            if (command > 0xFF || sub > 0xFF || !plan_command_allowed(static_cast<std::uint8_t>(command))) {
-                std::fprintf(stderr, "error: plan command '%s' is not allowed\n", line.c_str());
-                return 1;
-            }
-            PlannedWrite w{ms, nullptr, {}, static_cast<std::uint8_t>(command), static_cast<std::uint8_t>(sub)};
-            for (std::size_t i = 0; i + 1 < payload.size(); i += 2) {
-                const int high = hex_value(payload[i]), low = hex_value(payload[i + 1]);
-                if (high < 0 || low < 0) {
-                    std::fprintf(stderr, "error: bad hex in the plan\n");
-                    return 1;
-                }
-                w.data.push_back(static_cast<std::uint8_t>((high << 4) | low));
-            }
-            writes.push_back(std::move(w));
-        } else if (line[0] == 'W' && space != std::string::npos) {
-            const auto second = line.find(' ', space + 1);
-            const auto name = line.substr(space + 1, second - space - 1);
-            const auto it = allowed.find(name);
-            if (it == allowed.end() || second == std::string::npos) {
-                std::fprintf(stderr, "error: plan writes to '%s', which is not an allowed characteristic\n", name.c_str());
-                return 1;
-            }
-            PlannedWrite w{ms, it->second, {}};
-            const std::string hex = line.substr(second + 1);
-            for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
-                const int high = hex_value(hex[i]), low = hex_value(hex[i + 1]);
-                if (high < 0 || low < 0) {
-                    std::fprintf(stderr, "error: bad hex in the plan\n");
-                    return 1;
-                }
-                w.data.push_back(static_cast<std::uint8_t>((high << 4) | low));
-            }
-            writes.push_back(std::move(w));
-        }
-    }
-    // --from N: start at variant N (after a disconnection), keeping the 1 s lead-in.
-    if (from > 0 && from < variants.size()) {
-        const long long shift = variants[from].first - 1000;
-        std::erase_if(writes, [&](const PlannedWrite& w) { return w.ms < variants[from].first; });
-        for (auto& w : writes) {
-            w.ms -= shift;
-        }
-        variants.erase(variants.begin(), variants.begin() + static_cast<std::ptrdiff_t>(from));
-        for (auto& v : variants) {
-            v.first -= shift;
-        }
-        end_ms -= shift;
-    }
-    std::printf("Plan         %zu variants, %zu writes, %.1f s\n", variants.size(), writes.size(), end_ms / 1000.0);
-    std::ofstream out(out_path, std::ios::binary);
-    if (!out) {
-        std::fprintf(stderr, "error: cannot create %s\n", out_path.c_str());
-        return 1;
-    }
+    start_plan_at(*plan, from);
+    std::printf("Plan         %zu variants, %zu steps, %.1f s\n", plan->variants.size(), plan->steps.size(),
+                plan->end_ms / 1000.0);
     // Fast link: no ThroughputOptimized request (15 ms), other links aligned on 15 ms.
-    // With --watch, the microphone comes through the input channel and the watched
-    // characteristic through the extra listener.
-    auto listening = connect_for_listening(scan_seconds, true, false, InitMode::Full,
-                                           watch.empty() ? ble_win::InputChannel::Pro09 : ble_win::InputChannel::ProHeadset09);
-    auto& ble = listening.ble;
-    if (!ble) {
+    auto listening = connect_for_listening(scan_seconds, true, false);
+    if (!listening.ble) {
         return 1;
     }
-
-    if (audio_setup) {
-        // The console's own audio-related traffic, with its own data (ndeadly's captures).
-        const std::array<std::uint8_t, 2> enable = {0x01, 0x00};
-        std::printf("Setup        01 00 -> ...d282: %s\n",
-                    ble->write_characteristic(proto::gatt::kSystemWrite, proto::ByteSpan(enable.data(), enable.size()), true)
-                        ? "ok"
-                        : ble->last_error().c_str());
-        const auto send = [&ble](const char* what, std::uint8_t cmd, std::uint8_t sub, std::vector<std::uint8_t> payload) {
-            const auto request =
-                proto::make_command(cmd, sub, proto::Transport::Bluetooth, proto::ByteSpan(payload.data(), payload.size()));
-            if (!request.ok() || !proto::check_host_command(request.view()).allowed()) {
-                std::printf("Setup        %-34s refused\n", what);
-                return;
-            }
-            const auto answer = ble->command(request.view(), transport::kDefaultCommandTimeoutMs);
-            std::printf("Setup        %-34s", what);
-            if (!answer) {
-                std::printf(" no answer\n");
-                return;
-            }
-            for (const auto b : *answer) {
-                std::printf(" %02x", b);
-            }
-            std::printf("\n");
-        };
-        send("18/01 (query)", 0x18, 0x01, {});
-        send("0C/01 feature info, bits 3 and 6", 0x0C, 0x01, {0x48, 0x00, 0x00, 0x00});
-        send("17/02 48000 Hz, 2, 240", 0x17, 0x02, {0x80, 0xBB, 0x00, 0x00, 0x02, 0xF0, 0x00});
-        send("18/03 07", 0x18, 0x03, {0x07});
-        std::fflush(stdout);
-    }
-
-    std::mutex mutex;
-    proto::MicAssembler assembler;
-    std::optional<Clock::time_point> plan_start;
-    std::size_t records = 0, packets = 0, reports = 0;
-    std::map<std::uint8_t, std::size_t> states;
-    const auto write_record = [&out](const std::uint8_t* data, std::size_t size) {
-        const std::uint8_t length[2] = {static_cast<std::uint8_t>(size & 0xFF), static_cast<std::uint8_t>(size >> 8)};
-        out.write(reinterpret_cast<const char*>(length), sizeof(length));
-        out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
-    };
-    const auto on_microphone = [&](proto::ByteSpan bytes, Clock::time_point at) {
-        std::lock_guard lock(mutex);
-        ++reports;
-        const auto parsed = proto::parse_pro_headset_report(bytes);
-        if (!parsed) {
-            return;
-        }
-        ++states[parsed->state.headset_state];
-        const auto packet = assembler.feed(*parsed);
-        if (!packet || !plan_start || at < *plan_start) {
-            return;
-        }
-        // Timeline anchored on the plan start: one record per 20 ms.
-        const double due = std::chrono::duration<double, std::milli>(at - *plan_start).count() / 20.0;
-        while (due - static_cast<double>(records) > 1.5) {
-            write_record(nullptr, 0);
-            ++records;
-        }
-        write_record(packet->data(), packet->size());
-        ++records;
-        ++packets;
-    };
-    std::size_t watched = 0;
-    bool listening_ok = false;
-    if (watch.empty()) {
-        listening_ok = ble->listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00}, on_microphone);
-    } else {
-        listening_ok = ble->start([&](const transport::InputReport& r) { on_microphone(r.bytes, r.received); }) &&
-                       ble->listen(watchable.at(watch), std::nullopt, [&](proto::ByteSpan bytes, Clock::time_point at) {
-                           std::lock_guard lock(mutex);
-                           if (++watched <= 20) {
-                               const double t = plan_start ? std::chrono::duration<double>(at - *plan_start).count() : 0.0;
-                               std::printf("%7.3f s    %s notify %zu B:", t, watch.c_str(), bytes.size());
-                               for (std::size_t i = 0; i < std::min<std::size_t>(bytes.size(), 40); ++i) {
-                                   std::printf(" %02x", bytes[i]);
-                               }
-                               std::printf("\n");
-                               std::fflush(stdout);
-                           }
-                       });
-    }
-    if (!listening_ok) {
-        std::fprintf(stderr, "error: %s\n", ble->last_error().c_str());
-        return 1;
+    if (audio_setup || plan->audio_setup) {
+        console_audio_setup(*listening.ble, stdout);
     }
     std::printf("Probe        keep the earpiece against the microphone; Enter to stop\n");
     std::fflush(stdout);
-    std::this_thread::sleep_for(500ms);
-    timeBeginPeriod(1);
-    const auto start = Clock::now();
-    {
-        std::lock_guard lock(mutex);
-        plan_start = start;
-    }
-    std::size_t ok = 0, failed = 0, next_variant = 0, index = 0;
-    std::string first_error;
-    for (const auto& w : writes) {
-        if (!ble->connected()) {
-            std::printf("%7.3f s    DISCONNECTED (after write %zu of %zu, during: %s)\n",
-                        std::chrono::duration<double>(Clock::now() - start).count(), index, writes.size(),
-                        next_variant > 0 ? variants[next_variant - 1].second.c_str() : "start");
-            break;
-        }
-        if (stop_requested()) {
-            break;
-        }
-        ++index;
-        std::this_thread::sleep_until(start + std::chrono::milliseconds(w.ms));
-        while (next_variant < variants.size() && variants[next_variant].first <= w.ms) {
-            std::printf("%7.1f s    %s\n", variants[next_variant].first / 1000.0, variants[next_variant].second.c_str());
-            std::fflush(stdout);
-            ++next_variant;
-        }
-        if (!w.uuid) {
-            const auto request = proto::make_command(w.command, w.sub, proto::Transport::Bluetooth,
-                                                     proto::ByteSpan(w.data.data(), w.data.size()));
-            if (!request.ok() || !proto::check_host_command(request.view()).allowed()) {
-                std::printf("           command %02X/%02X refused\n", w.command, w.sub);
-                continue;
-            }
-            const auto answer = ble->command(request.view(), 300);
-            std::printf("           command %02X/%02X ->", w.command, w.sub);
-            if (answer) {
-                for (const auto b : *answer) {
-                    std::printf(" %02x", b);
-                }
-            } else {
-                std::printf(" no answer");
-            }
-            std::printf("\n");
-            std::fflush(stdout);
-            continue;
-        }
-        if (ble->write_characteristic(w.uuid, proto::ByteSpan(w.data.data(), w.data.size()))) {
-            ++ok;
-        } else {
-            ++failed;
-            if (first_error.empty()) {
-                first_error = ble->last_error();
-            }
-        }
-    }
-    while (Clock::now() < start + std::chrono::milliseconds(end_ms) && ble->connected() && !stop_requested()) {
-        std::this_thread::sleep_for(50ms);
-    }
-    timeEndPeriod(1);
-    ble->stop_listening();
-    ble->stop();
-    std::lock_guard lock(mutex);
-    out.close();
-    std::printf("Writes       %zu accepted, %zu failed%s%s\n", ok, failed, first_error.empty() ? "" : ", first error: ",
-                first_error.c_str());
-    std::printf("Microphone   %zu reports, %zu Opus packets on the plan timeline (%zu records) -> %s\nStates      ",
-                reports, packets, records, out_path.c_str());
-    for (const auto& [state, count] : states) {
-        std::printf(" 0x%02X x%zu", state, count);
-    }
-    std::printf("\n");
-    if (!watch.empty()) {
-        std::printf("Watched      %zu notification(s) on %s\n", watched, watch.c_str());
-    }
-    std::printf("Link         %s\n", ble->connected() ? "still connected" : "DISCONNECTED");
+    const auto outcome = run_probe_plan(*listening.ble, *plan, out_path, watch_uuid, stdout, [] { return stop_requested(); });
+    print_probe_outcome(outcome, out_path, stdout);
     return 0;
 }
 
