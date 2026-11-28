@@ -11,7 +11,6 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
-#include "pad2link/version.hpp"
 #include "pages.hpp"
 #include "strings.hpp"
 #include "theme.hpp"
@@ -100,7 +99,7 @@ void apply_style(float scale) {
     ImGui::GetStyle() = style;
 }
 
-enum class Page { Controller, Test, Preferences };
+enum class Page { Controller, Test, Preferences, About };
 
 // The navigation column: one row per page, the current one marked like Steam's lists.
 void draw_navigation(Page& page, const ui::Strings& t, float s) {
@@ -112,7 +111,10 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
     const struct {
         Page page;
         const char* label;
-    } rows[] = {{Page::Controller, t.nav_controller}, {Page::Test, t.nav_test}, {Page::Preferences, t.nav_preferences}};
+    } rows[] = {{Page::Controller, t.nav_controller},
+                {Page::Test, t.nav_test},
+                {Page::Preferences, t.nav_preferences},
+                {Page::About, t.nav_about}};
     const float height = 38 * s;
     for (const auto& row : rows) {
         const ImVec2 at(origin.x, ImGui::GetCursorScreenPos().y);
@@ -131,10 +133,6 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
                       current ? ui::kText : ui::kTextDim, row.label);
         ImGui::PopID();
     }
-    // The version at the bottom.
-    const std::string version = std::string("Pad2Link ") + pad2link::kVersion;
-    list->AddText(ImVec2(origin.x + 22 * s, origin.y + size.y - ImGui::GetTextLineHeight() - 18 * s), ui::kLine,
-                  version.c_str());
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -295,6 +293,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 break;
             case Page::Preferences:
                 ui::draw_preferences_page(context);
+                break;
+            case Page::About:
+                ui::draw_about_page(context);
                 break;
         }
         ImGui::EndChild();

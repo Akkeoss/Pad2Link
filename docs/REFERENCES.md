@@ -19,6 +19,12 @@ n'est officielle ; Nintendo ne publie pas ce protocole.
 - [jony25/switch2-pro-controller-windows](https://github.com/jony25/switch2-pro-controller-windows),
   `docs/AUDIO_RESEARCH.md` : micro en Bluetooth (Opus 48 kHz, paquets de 20 ms), essais sur la
   sortie casque.
+- [notsosaelin/PicoSwitch2](https://github.com/notsosaelin/PicoSwitch2) et
+  [joshbirnholz/switch2-pico](https://github.com/joshbirnholz/switch2-pico) : le format de la
+  sortie casque en Bluetooth (commandes `18/04`, `18/03`, `17/02`, Opus stéréo de 240 octets en
+  deux écritures), tiré de captures de la console.
+- [undecimer/BetterJoy2](https://github.com/undecimer/BetterJoy2) : la même sortie casque sous
+  Windows.
 
 ## Projets voisins
 

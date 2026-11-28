@@ -16,4 +16,7 @@ void draw_test_page(PageContext& c, const ControllerView& view);
 // Preferences: the daemon's settings, each with what it does and what it costs.
 void draw_preferences_page(PageContext& c);
 
+// About: the version, the project's links, a report to copy, credits and notices.
+void draw_about_page(PageContext& c);
+
 }  // namespace pad2link::ui

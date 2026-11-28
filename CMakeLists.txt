@@ -16,6 +16,10 @@ option(PAD2LINK_ENABLE_SANITIZERS "Build with AddressSanitizer (+ UBSan on GCC/C
 
 include(cmake/ProjectOptions.cmake)
 
+# The project's page (https://github.com/<owner>/<repository>), shown with its issues and releases
+# in the window's About page: empty until the repository is published (PLAN step 10).
+set(PAD2LINK_REPOSITORY_URL "" CACHE STRING "Project page shown in the About page (empty: no links)")
+
 # Generated version header shared by every executable.
 configure_file(cmake/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/pad2link/version.hpp @ONLY)
 add_library(pad2link_version INTERFACE)

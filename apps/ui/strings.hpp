@@ -10,6 +10,7 @@ struct Strings {
     const char* nav_controller;
     const char* nav_test;
     const char* nav_preferences;
+    const char* nav_about;
     // Test the inputs
     const char* controller;
     const char* bluetooth;
@@ -73,12 +74,30 @@ struct Strings {
     const char* logs_text;
     const char* logs_button;
     const char* settings_file;
+    // About
+    const char* about_tagline;
+    const char* link_project;
+    const char* link_issues;
+    const char* link_releases;
+    const char* links_later;
+    const char* copy_report;
+    const char* copy_report_text;
+    const char* copied;
+    const char* report_controller;  // labels of the copied report
+    const char* report_link;
+    const char* report_calibration;
+    const char* credits_title;
+    const char* credits_research;
+    const char* credits_software;
+    const char* license;
+    const char* trademark;
 };
 
 inline const Strings kFrench{
     "Manette",
     "Tester les entrées",
     "Préférences",
+    "À propos",
     "Nintendo Switch 2 Pro Controller",
     "Bluetooth",
     "USB",
@@ -151,12 +170,30 @@ inline const Strings kFrench{
     "problème. Rien n'est envoyé.",
     "Ouvrir le dossier des journaux",
     "Les réglages sont enregistrés dans %APPDATA%\\Pad2Link\\settings.toml.",
+    "Pad2Link rend la manette Pro de la Nintendo Switch 2 compatible avec Windows, en Bluetooth comme en USB : "
+    "boutons, gyroscope, vibrations, casque et micro, tout fonctionne.",
+    "Page du projet",
+    "Signaler un problème",
+    "Notes de version",
+    "Les liens vers le projet arriveront avec sa publication.",
+    "Copier les informations pour un rapport",
+    "Versions de Pad2Link et de Windows, firmware et liaison de la manette. Jamais son numéro de série.",
+    "Copié",
+    "Manette",
+    "Liaison",
+    "Calibration des sticks",
+    "Crédits",
+    "Rétro-ingénierie : ndeadly, Nadeflore, SDL (Valve), BlueRetro, jony25, PicoSwitch2, switch2-pico, BetterJoy2.",
+    "Logiciels : Dear ImGui, nanosvg, libopus, toml++, C++/WinRT, usbip-win2 ; police Ubuntu pour l'emblème.",
+    "Logiciel libre sous licence MIT.",
+    "Nintendo Switch est une marque de Nintendo. Pad2Link n'est ni affilié à Nintendo ni approuvé par Nintendo.",
 };
 
 inline const Strings kEnglish{
     "Controller",
     "Test inputs",
     "Preferences",
+    "About",
     "Nintendo Switch 2 Pro Controller",
     "Bluetooth",
     "USB",
@@ -230,6 +267,23 @@ inline const Strings kEnglish{
     "a problem. Nothing is sent anywhere.",
     "Open the log folder",
     "Settings are saved in %APPDATA%\\Pad2Link\\settings.toml.",
+    "Pad2Link brings the Nintendo Switch 2 Pro Controller to Windows, over Bluetooth or USB: buttons, gyro, "
+    "rumble, headset and microphone all work.",
+    "Project page",
+    "Report a problem",
+    "Release notes",
+    "Links to the project will come with its publication.",
+    "Copy the information for a report",
+    "Pad2Link's and Windows' versions, the controller's firmware and link. Never its serial number.",
+    "Copied",
+    "Controller",
+    "Link",
+    "Stick calibration",
+    "Credits",
+    "Reverse engineering: ndeadly, Nadeflore, SDL (Valve), BlueRetro, jony25, PicoSwitch2, switch2-pico, BetterJoy2.",
+    "Software: Dear ImGui, nanosvg, libopus, toml++, C++/WinRT, usbip-win2; the Ubuntu font for the emblem.",
+    "Free software under the MIT licence.",
+    "Nintendo Switch is a trademark of Nintendo. Pad2Link is neither affiliated with nor endorsed by Nintendo.",
 };
 
 }  // namespace pad2link::ui
