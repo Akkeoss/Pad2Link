@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Pad2Link
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Nintendo Switch 2 Pro Controller support for Windows (Bluetooth LE and USB)"
     LANGUAGES CXX)
 

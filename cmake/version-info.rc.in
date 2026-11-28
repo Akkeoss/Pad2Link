@@ -15,13 +15,14 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
+            VALUE "CompanyName",      "Akkeoss"
             VALUE "ProductName",      "Pad2Link"
             VALUE "ProductVersion",   "@PROJECT_VERSION@"
             VALUE "FileVersion",      "@PROJECT_VERSION@"
             VALUE "FileDescription",  "@PAD2LINK_FILE_DESCRIPTION@"
             VALUE "InternalName",     "@PAD2LINK_TARGET@"
             VALUE "OriginalFilename", "@PAD2LINK_TARGET@.exe"
-            VALUE "LegalCopyright",   "MIT License"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Akkeoss. MIT License."
             VALUE "Comments",         "Not affiliated with or endorsed by Nintendo."
         END
     END

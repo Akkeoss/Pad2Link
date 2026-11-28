@@ -222,7 +222,7 @@ bool register_uninstall(const fs::path& dir, std::string& error) {
         bytes += entry.is_regular_file(ec) ? entry.file_size(ec) : 0;
     }
     bool ok = set_string(key, L"DisplayName", L"Pad2Link") && set_string(key, L"DisplayVersion", widen(kVersion)) &&
-              set_string(key, L"Publisher", L"Pad2Link") &&
+              set_string(key, L"Publisher", L"Akkeoss") &&
               set_string(key, L"DisplayIcon", (dir / L"pad2link-daemon.exe").wstring()) &&
               set_string(key, L"UninstallString", quoted(dir / L"pad2link-setup.exe") + L" --uninstall") &&
               set_string(key, L"InstallLocation", dir.wstring()) && set_dword(key, L"NoModify", 1) &&
