@@ -38,6 +38,8 @@ fs::path settings_file() {
     return out;
 }
 
+bool valid_language(const std::string& language) { return language == "auto" || language == "fr" || language == "en"; }
+
 Settings load_settings(const fs::path& file) {
     Settings settings;
     std::error_code ec;
@@ -48,6 +50,10 @@ Settings load_settings(const fs::path& file) {
         const auto table = toml::parse_file(file.native());
         settings.auto_audio_switch = table["audio"]["auto_switch"].value_or(settings.auto_audio_switch);
         settings.keep_headset_ready = table["audio"]["keep_headset_ready"].value_or(settings.keep_headset_ready);
+        const std::string language = table["general"]["language"].value_or(settings.language);
+        if (valid_language(language)) {
+            settings.language = language;
+        }
         if (const auto* devices = table["audio"]["previous_devices"].as_array()) {
             for (std::size_t i = 0; i < settings.previous_audio_devices.size() && i < devices->size(); ++i) {
                 settings.previous_audio_devices[i] = widen((*devices)[i].value_or(std::string{}));
@@ -70,6 +76,7 @@ bool save_settings(const fs::path& file, const Settings& settings) {
         devices.push_back(narrow(id));
     }
     const toml::table table{
+        {"general", toml::table{{"language", settings.language}}},
         {"audio", toml::table{{"auto_switch", settings.auto_audio_switch},
                               {"keep_headset_ready", settings.keep_headset_ready},
                               {"previous_devices", devices}}},

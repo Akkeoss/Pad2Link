@@ -1,10 +1,15 @@
 // User-facing texts of the window, in French or English after the Windows display language
-// (UTF-8: the sources are compiled with /utf-8).
+// (UTF-8: the sources are compiled with /utf-8). The option texts follow docs/OPTIONS.md and
+// docs/OPTIONS.en.md: change them together.
 #pragma once
 
 namespace pad2link::ui {
 
 struct Strings {
+    // Navigation
+    const char* nav_test;
+    const char* nav_preferences;
+    // Test the inputs
     const char* controller;
     const char* bluetooth;
     const char* usb;
@@ -18,9 +23,30 @@ struct Strings {
     const char* no_daemon;
     const char* waiting;   // the daemon runs, no controller yet
     const char* no_input;  // connected, no input states (an older daemon?)
+    // Preferences
+    const char* preferences;
+    const char* language_title;
+    const char* language_text;
+    const char* language_auto;  // followed by the language Windows uses, in brackets
+    const char* more;
+    const char* less;
+    const char* audio_title;
+    const char* audio_text;
+    const char* audio_details;
+    const char* ready_title;
+    const char* ready_text;
+    const char* ready_details;
+    const char* autostart_title;
+    const char* autostart_text;
+    const char* logs_title;
+    const char* logs_text;
+    const char* logs_button;
+    const char* settings_file;
 };
 
 inline const Strings kFrench{
+    "Tester les entrées",
+    "Préférences",
     "Nintendo Switch 2 Pro Controller",
     "Bluetooth",
     "USB",
@@ -34,9 +60,41 @@ inline const Strings kFrench{
     "Pad2Link ne tourne pas en arrière-plan : lance-le (icône de la zone de notification).",
     "En attente de la manette : appuie sur un bouton.",
     "Les entrées n'arrivent pas : redémarre Pad2Link.",
+    "Préférences",
+    "Langue",
+    "La fenêtre et le menu de l'icône suivent ce choix.",
+    "Langue de Windows",
+    "En savoir plus",
+    "Masquer les détails",
+    "Son sur la manette quand un casque y est branché",
+    "Quand tu branches un casque sur la manette, Windows passe sur son casque et son micro. Quand tu le "
+    "retires, que tu éteins la manette ou que tu quittes Pad2Link, Windows revient sur tes appareils habituels.",
+    "• Pad2Link retient tes appareils habituels, même d'une session à l'autre. Si tu changes de sortie à la main "
+    "pendant que la manette est connectée sans casque, il retient ce nouveau choix.\n"
+    "• Sans casque, Pad2Link empêche Windows de mettre la manette en sortie par défaut : le son n'irait nulle part.\n"
+    "• Les trois usages de Windows suivent : sons généraux, multimédia et communications (Discord, Teams…).\n"
+    "• À désactiver si tu préfères choisir toi-même la sortie dans les paramètres de son de Windows.",
+    "Garder la sortie casque prête (son instantané)",
+    "Tant qu'un casque est branché, les sons partent tout de suite, sans début coupé. Coût : un peu plus de "
+    "batterie pour la manette.",
+    "• Sans cette option, la sortie casque se met en veille quand rien ne joue, et la manette met environ une "
+    "demi-seconde à rouvrir la prise jack : le début des sons courts (notifications, bruitages) est perdu.\n"
+    "• Avec, Pad2Link garde la sortie active en lui envoyant du silence tant qu'un casque est branché. Sans "
+    "casque, l'option ne fait rien.\n"
+    "• À désactiver pour économiser la batterie si les débuts de sons coupés ne te gênent pas.",
+    "Démarrer avec Windows",
+    "Pad2Link se lance à l'ouverture de ta session : la manette est prête dès que tu appuies sur un bouton. Pas "
+    "besoin de droits administrateur, le réglage est propre à ton compte.",
+    "Journaux",
+    "Pad2Link y note ce qu'il fait : connexions, batterie faible, bascules audio, erreurs. Utile pour signaler un "
+    "problème. Rien n'est envoyé.",
+    "Ouvrir le dossier des journaux",
+    "Les réglages sont enregistrés dans %APPDATA%\\Pad2Link\\settings.toml.",
 };
 
 inline const Strings kEnglish{
+    "Test inputs",
+    "Preferences",
     "Nintendo Switch 2 Pro Controller",
     "Bluetooth",
     "USB",
@@ -50,6 +108,37 @@ inline const Strings kEnglish{
     "Pad2Link is not running in the background: start it (notification area icon).",
     "Waiting for the controller: press a button.",
     "No input arrives: restart Pad2Link.",
+    "Preferences",
+    "Language",
+    "The window and the icon's menu follow this choice.",
+    "Windows language",
+    "Learn more",
+    "Hide the details",
+    "Sound on the controller when a headset is plugged in",
+    "When you plug a headset into the controller, Windows switches to its headphones and microphone. Unplug it, "
+    "switch the controller off or quit Pad2Link, and Windows goes back to your usual devices.",
+    "• Pad2Link remembers your usual devices, from one session to the next. If you pick another output yourself "
+    "while the controller is connected without a headset, it remembers that choice.\n"
+    "• Without a headset, Pad2Link keeps Windows from making the controller the default output: the sound would go "
+    "nowhere.\n"
+    "• All three Windows roles follow: general sounds, multimedia, and communications (Discord, Teams…).\n"
+    "• Turn it off if you prefer to choose the output yourself in Windows' sound settings.",
+    "Keep the headset output ready (instant sound)",
+    "While a headset is plugged in, sounds play at once, in full. The cost: a little more battery for the "
+    "controller.",
+    "• Without this option, the headphone output goes to sleep when nothing plays, and the controller takes about "
+    "half a second to reopen its jack: the start of short sounds (notifications, sound effects) is lost.\n"
+    "• With it, Pad2Link keeps the output awake by sending it silence while a headset is plugged in. Without a "
+    "headset, the option does nothing.\n"
+    "• Turn it off to save battery if clipped sound starts do not bother you.",
+    "Start with Windows",
+    "Pad2Link starts when you sign in, so the controller is ready as soon as you press a button. No "
+    "administrator rights needed: the setting belongs to your account.",
+    "Logs",
+    "Pad2Link records what it does there: connections, low battery, audio switches, errors. Useful when reporting "
+    "a problem. Nothing is sent anywhere.",
+    "Open the log folder",
+    "Settings are saved in %APPDATA%\\Pad2Link\\settings.toml.",
 };
 
 }  // namespace pad2link::ui

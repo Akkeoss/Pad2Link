@@ -18,7 +18,11 @@ struct Settings {
     // The user's own default audio devices, to come back to when the headset is unplugged: render
     // then capture, for the console, multimedia and communications roles (endpoint IDs).
     std::array<std::wstring, 6> previous_audio_devices{};
+    // The window's and the icon's language: "auto" (Windows' display language), "fr" or "en".
+    std::string language = "auto";
 };
+
+[[nodiscard]] bool valid_language(const std::string& language);
 
 [[nodiscard]] std::filesystem::path settings_file();
 [[nodiscard]] Settings load_settings(const std::filesystem::path& file);

@@ -70,7 +70,33 @@ void DaemonLink::stop() {
 }
 
 void DaemonLink::poll_status() {
-    while (!stopping_) {
+    for (int tick = 0; !stopping_; ++tick) {
+        send_pending();
+        if (tick % 10 == 0) {  // once a second
+            refresh();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+}
+
+void DaemonLink::send_pending() {
+    std::vector<std::pair<std::string, std::string>> pending;
+    {
+        std::lock_guard lock(mutex_);
+        pending.swap(pending_);
+    }
+    if (pending.empty()) {
+        return;
+    }
+    for (const auto& [name, value] : pending) {
+        std::string error;
+        (void)ipc::request({{"command", "set"}, {"name", name}, {"value", value}}, error, 1000);
+    }
+    refresh();  // what the daemon really has now
+}
+
+void DaemonLink::refresh() {
+    {
         std::string error;
         const auto reply = ipc::request({{"command", "status"}}, error, 1000);
         StatusSnapshot s;
@@ -86,14 +112,48 @@ void DaemonLink::poll_status() {
             s.left_stick = stick(*reply, "stick_l");
             s.right_stick = stick(*reply, "stick_r");
         }
-        {
-            std::lock_guard lock(mutex_);
-            status_ = s;
-        }
-        for (int i = 0; i < 10 && !stopping_; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
+        std::lock_guard lock(mutex_);
+        status_ = s;
     }
+    std::string error;
+    const auto reply = ipc::request({{"command", "settings"}}, error, 1000);
+    SettingsSnapshot s;
+    if (reply && ipc::get(*reply, "ok") == "1") {
+        s.known = true;
+        s.auto_audio_switch = ipc::get(*reply, "auto_audio_switch") == "1";
+        s.keep_headset_ready = ipc::get(*reply, "keep_headset_ready") == "1";
+        s.start_with_windows = ipc::get(*reply, "start_with_windows") == "1";
+        s.language = ipc::get(*reply, "language").value_or("auto");
+    }
+    std::lock_guard lock(mutex_);
+    if (pending_.empty()) {  // a change waiting to be sent stays as shown
+        settings_ = s;
+    }
+}
+
+SettingsSnapshot DaemonLink::settings() const {
+    std::lock_guard lock(mutex_);
+    return settings_;
+}
+
+void DaemonLink::set_setting(const std::string& name, bool on) {
+    std::lock_guard lock(mutex_);
+    if (name == "auto_audio_switch") {
+        settings_.auto_audio_switch = on;
+    } else if (name == "keep_headset_ready") {
+        settings_.keep_headset_ready = on;
+    } else if (name == "start_with_windows") {
+        settings_.start_with_windows = on;
+    }
+    pending_.emplace_back(name, on ? "1" : "0");
+}
+
+void DaemonLink::set_setting(const std::string& name, const std::string& value) {
+    std::lock_guard lock(mutex_);
+    if (name == "language") {
+        settings_.language = value;
+    }
+    pending_.emplace_back(name, value);
 }
 
 InputSnapshot DaemonLink::input() const {

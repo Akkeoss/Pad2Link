@@ -8,6 +8,13 @@ l'état de la manette, la batterie, et si le casque ou le micro sont utilisés.
 
 Les réglages sont enregistrés dans `%APPDATA%\Pad2Link\settings.toml`.
 
+## Langue
+
+*Par défaut : la langue de Windows.*
+
+Français ou anglais, pour la fenêtre de Pad2Link et le menu de son icône. Le choix s'applique
+aussitôt, sans redémarrer.
+
 ## Son sur la manette quand un casque y est branché
 
 *Activée par défaut.*

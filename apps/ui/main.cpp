@@ -1,14 +1,9 @@
 // pad2link-ui: the settings and test window (Dear ImGui on Direct3D 11). It talks to the daemon
-// over its pipe (src/ipc): status, and the input states it pushes for the test page. Step 9 of
-// docs/PLAN.md; first page: test the inputs (the controller from the front, the buttons it cannot
-// show as chips below, the sticks' values).
+// over its pipe (src/ipc): status and settings, and the input states it pushes for the test page.
+// A navigation column on the left, the page on the right (pages.hpp). Step 9 of docs/PLAN.md.
 #include <windows.h>
 #include <d3d11.h>
 
-#include <algorithm>
-#include <cmath>
-#include <cstdio>
-#include <span>
 #include <string>
 
 #include "controller_view.hpp"
@@ -16,24 +11,16 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
-#include "pad2link/protocol/calibration.hpp"
-#include "pad2link/protocol/report.hpp"
+#include "pad2link/version.hpp"
+#include "pages.hpp"
 #include "strings.hpp"
+#include "theme.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
 namespace {
 
 namespace ui = pad2link::ui;
-namespace proto = pad2link::protocol;
-
-// The palette of the controller drawing (Steam's controller screen).
-constexpr ImU32 kPage = IM_COL32(0x0D, 0x13, 0x1B, 0xFF);
-constexpr ImU32 kLine = IM_COL32(0x67, 0x70, 0x7B, 0xFF);
-constexpr ImU32 kLit = IM_COL32(0x3A, 0x7B, 0xD5, 0xFF);
-constexpr ImU32 kText = IM_COL32(0xDC, 0xE1, 0xE8, 0xFF);
-constexpr ImU32 kTextDim = IM_COL32(0x9A, 0xA3, 0xAE, 0xFF);
-constexpr ImU32 kTextLit = IM_COL32(0xF2, 0xF5, 0xF9, 0xFF);
 
 ID3D11Device* g_device = nullptr;
 ID3D11DeviceContext* g_context = nullptr;
@@ -100,140 +87,54 @@ void release_device() {
 void apply_style(float scale) {
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
-    style.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(kPage);
-    style.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(kText);
+    style.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(ui::kPage);
+    style.Colors[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+    style.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(ui::kText);
     style.WindowPadding = ImVec2(28, 22);
     style.WindowBorderSize = 0;
+    style.ChildBorderSize = 0;
+    style.FrameRounding = 5;
+    style.FramePadding = ImVec2(12, 6);
     style.ScaleAllSizes(scale);
     style.FontScaleDpi = scale;
     ImGui::GetStyle() = style;
 }
 
-// With the controller's calibration (from the daemon), or a typical centre and travel without it.
-float stick_value(std::uint16_t raw, const std::optional<proto::StickCalibration>& stick, bool y) {
-    static const proto::AxisCalibration typical{2048, 1450, 1450};
-    return proto::apply_axis_calibration(stick ? (y ? stick->y : stick->x) : typical, raw);
-}
+enum class Page { Test, Preferences };
 
-struct Fonts {
-    ImFont* body = nullptr;
-    ImFont* title = nullptr;
-};
-
-void chip(ImDrawList* list, ImVec2 at, ImVec2 size, const char* label, bool lit) {
-    const float r = 6.0f * g_dpi_scale;
-    if (lit) {
-        list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), kLit, r);
-    }
-    list->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), kLine, r, 0, 1.5f * g_dpi_scale);
-    const ImVec2 text = ImGui::CalcTextSize(label);
-    list->AddText(ImVec2(at.x + (size.x - text.x) / 2, at.y + (size.y - text.y) / 2), lit ? kTextLit : kTextDim, label);
-}
-
-std::string axis_text(const char* name, float x, float y, bool french) {
-    const auto shown = [](float v) { return std::fabs(v) < 0.005f ? 0.0f : v; };  // no "-0.00"
-    x = shown(x);
-    y = shown(y);
-    char text[96];
-    std::snprintf(text, sizeof(text), "%s    x %+.2f    y %+.2f", name, static_cast<double>(x), static_cast<double>(y));
-    std::string s = text;
-    if (french) {
-        std::replace(s.begin(), s.end(), '.', ',');
-    }
-    return s;
-}
-
-void draw_test_page(const ui::Strings& t, bool french, const ui::ControllerView& view, const ui::DaemonLink& link,
-                    const Fonts& fonts) {
-    const auto status = link.status();
-    const auto input = link.input();
+// The navigation column: one row per page, the current one marked like Steam's lists.
+void draw_navigation(Page& page, const ui::Strings& t, float s) {
     ImDrawList* list = ImGui::GetWindowDrawList();
-    const float s = g_dpi_scale;
-
-    // Header: the controller's name, how it is connected, its battery.
-    ImGui::PushFont(fonts.title, 22.0f);
-    ImGui::TextUnformatted(t.controller);
-    ImGui::PopFont();
-    const char* badge = status.link == "usb" ? t.usb : status.link == "bluetooth" ? t.bluetooth : t.not_connected;
-    ImGui::SameLine(0, 14 * s);
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const ImVec2 size = ImGui::CalcTextSize(badge);
-    const ImVec2 pad(9 * s, 3 * s);
-    const float shift = (ImGui::GetTextLineHeightWithSpacing() - size.y) / 2;
-    list->AddRect(ImVec2(at.x, at.y + shift - pad.y + 2 * s), ImVec2(at.x + size.x + 2 * pad.x, at.y + shift + size.y + pad.y + 2 * s),
-                  kLine, 5 * s, 0, 1.5f * s);
-    list->AddText(ImVec2(at.x + pad.x, at.y + shift + 2 * s), kTextDim, badge);
-    ImGui::Dummy(ImVec2(size.x + 2 * pad.x, size.y));
-    if (status.battery && status.link != "none") {
-        char battery[64];
-        std::snprintf(battery, sizeof(battery), "%s%d %%%s", t.battery, *status.battery, status.charging ? t.charging : "");
-        ImGui::SameLine(0, 18 * s);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", battery);
-    }
-    ImGui::Spacing();
-
-    // The drawing, as large as the window allows above the chips and values.
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float below = 150 * s;
-    const ImVec2 natural = view.size();
-    const float width = std::max(100.0f, std::min(avail.x, (avail.y - below) * natural.x / natural.y));
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float left = origin.x + (avail.x - width) / 2;
-    ui::ControllerInput state;
-    if (input.fresh) {
-        state.buttons = input.buttons;
-        state.lx = stick_value(input.lx, status.left_stick, false);
-        state.ly = stick_value(input.ly, status.left_stick, true);
-        state.rx = stick_value(input.rx, status.right_stick, false);
-        state.ry = stick_value(input.ry, status.right_stick, true);
-    }
-    view.draw(list, ImVec2(left, origin.y), width, state);
-    ImGui::Dummy(ImVec2(avail.x, width * natural.y / natural.x + 10 * s));
-
-    // The buttons the front cannot show, like Steam's lists.
-    const ImVec2 chip_size(64 * s, 34 * s);
-    const float gap = 12 * s;
-    struct Chip {
-        const char* name;
-        std::uint32_t bit;
-    };
-    static constexpr Chip kTop[] = {{"L", proto::button::kL}, {"ZL", proto::button::kZL}, {"R", proto::button::kR},
-                                    {"ZR", proto::button::kZR}};
-    static constexpr Chip kBack[] = {{"GL", proto::button::kGL}, {"GR", proto::button::kGR}};
-    struct Group {
-        const char* title;
-        std::span<const Chip> chips;
-    };
-    const Group groups[] = {{t.top, kTop}, {t.back, kBack}};
-    const float groups_width = 6 * chip_size.x + 4 * gap + 48 * s;
-    float x = left + std::max(0.0f, (width - groups_width) / 2);
-    const float y = ImGui::GetCursorScreenPos().y;
-    for (const auto& group : groups) {
-        list->AddText(ImVec2(x, y), kTextDim, group.title);
-        float cx = x;
-        for (const auto& c : group.chips) {
-            chip(list, ImVec2(cx, y + ImGui::GetTextLineHeightWithSpacing() + 4 * s), chip_size, c.name,
-                 input.fresh && (input.buttons & c.bit) != 0);
-            cx += chip_size.x + gap;
+    const ImVec2 origin = ImGui::GetWindowPos();
+    const ImVec2 size = ImGui::GetWindowSize();
+    list->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), ui::kPanel);
+    ImGui::Dummy(ImVec2(0, 6 * s));
+    const struct {
+        Page page;
+        const char* label;
+    } rows[] = {{Page::Test, t.nav_test}, {Page::Preferences, t.nav_preferences}};
+    const float height = 38 * s;
+    for (const auto& row : rows) {
+        const ImVec2 at(origin.x, ImGui::GetCursorScreenPos().y);
+        ImGui::PushID(row.label);
+        if (ImGui::InvisibleButton("##page", ImVec2(size.x, height))) {
+            page = row.page;
         }
-        x = cx + 48 * s - gap;
+        const bool current = page == row.page;
+        if (current || ImGui::IsItemHovered()) {
+            list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + height), ui::kHover);
+        }
+        if (current) {
+            list->AddRectFilled(at, ImVec2(at.x + 3 * s, at.y + height), ui::kLit);
+        }
+        list->AddText(ImVec2(at.x + 22 * s, at.y + (height - ImGui::GetTextLineHeight()) / 2),
+                      current ? ui::kText : ui::kTextDim, row.label);
+        ImGui::PopID();
     }
-    ImGui::Dummy(ImVec2(avail.x, ImGui::GetTextLineHeightWithSpacing() + chip_size.y + 18 * s));
-
-    // The sticks' values, grey, and what is missing when nothing moves.
-    const float values_x = left + std::max(0.0f, (width - groups_width) / 2);
-    ImGui::SetCursorScreenPos(ImVec2(values_x, ImGui::GetCursorScreenPos().y));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kLine));
-    ImGui::TextUnformatted(axis_text(t.left_stick, state.lx, state.ly, french).c_str());
-    ImGui::SameLine(values_x + groups_width / 2 + 24 * s - ImGui::GetWindowPos().x);
-    ImGui::TextUnformatted(axis_text(t.right_stick, state.rx, state.ry, french).c_str());
-    ImGui::PopStyleColor();
-    const char* hint = !status.daemon ? t.no_daemon : status.link == "none" ? t.waiting : !input.fresh ? t.no_input : nullptr;
-    if (hint != nullptr) {
-        ImGui::Spacing();
-        ImGui::SetCursorScreenPos(ImVec2(values_x, ImGui::GetCursorScreenPos().y));
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", hint);
-    }
+    // The version at the bottom.
+    const std::string version = std::string("Pad2Link ") + pad2link::kVersion;
+    list->AddText(ImVec2(origin.x + 22 * s, origin.y + size.y - ImGui::GetTextLineHeight() - 18 * s), ui::kLine,
+                  version.c_str());
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -249,7 +150,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             return 0;
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-            info->ptMinTrackSize = POINT{static_cast<LONG>(640 * g_dpi_scale), static_cast<LONG>(560 * g_dpi_scale)};
+            info->ptMinTrackSize = POINT{static_cast<LONG>(820 * g_dpi_scale), static_cast<LONG>(600 * g_dpi_scale)};
             return 0;
         }
         case WM_DPICHANGED: {
@@ -277,8 +178,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
-    const bool french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
-    const ui::Strings& text = french ? ui::kFrench : ui::kEnglish;
+    const bool windows_french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
     ImGui_ImplWin32_EnableDpiAwareness();
     POINT cursor{};
     GetCursorPos(&cursor);
@@ -294,7 +194,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     window_class.lpszClassName = L"Pad2Link.Window";
     RegisterClassExW(&window_class);
     HWND window = CreateWindowExW(0, window_class.lpszClassName, L"Pad2Link", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                  static_cast<int>(1000 * g_dpi_scale), static_cast<int>(800 * g_dpi_scale), nullptr,
+                                  static_cast<int>(1180 * g_dpi_scale), static_cast<int>(820 * g_dpi_scale), nullptr,
                                   nullptr, instance, nullptr);
     if (window == nullptr || !create_device(window)) {
         release_device();
@@ -309,19 +209,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     io.IniFilename = nullptr;  // nothing to remember yet
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     apply_style(g_dpi_scale);
-    Fonts fonts;
     char windows[MAX_PATH] = {};
     GetWindowsDirectoryA(windows, MAX_PATH);
     const std::string font_dir = std::string(windows) + "\\Fonts\\";
-    fonts.body = io.Fonts->AddFontFromFileTTF((font_dir + "segoeui.ttf").c_str(), 16.0f);
-    fonts.title = io.Fonts->AddFontFromFileTTF((font_dir + "segoeuib.ttf").c_str(), 22.0f);
-    if (fonts.body == nullptr) {
-        fonts.body = io.Fonts->AddFontDefault();
+    ImFont* body = io.Fonts->AddFontFromFileTTF((font_dir + "segoeui.ttf").c_str(), 16.0f);
+    ImFont* title = io.Fonts->AddFontFromFileTTF((font_dir + "segoeuib.ttf").c_str(), 22.0f);
+    if (body == nullptr) {
+        body = io.Fonts->AddFontDefault();
     }
-    if (fonts.title == nullptr) {
-        fonts.title = fonts.body;
-    }
-    io.FontDefault = fonts.body;
+    io.FontDefault = body;
     ImGui_ImplWin32_Init(window);
     ImGui_ImplDX11_Init(g_device, g_context);
 
@@ -332,6 +228,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     ui::DaemonLink link;
     link.start();
+    Page page = Page::Test;
 
     bool running = true;
     while (running) {
@@ -364,14 +261,35 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
-        ImGui::Begin("##page", nullptr,
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::Begin("##root", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoBringToFrontOnFocus);
-        draw_test_page(text, french, view, link, fonts);
+        ImGui::PopStyleVar();
+        // The language the daemon keeps (Windows' until it answers).
+        const auto language = link.settings().language;
+        const bool french = language == "fr" || (language != "en" && windows_french);
+        const ui::Strings& text = french ? ui::kFrench : ui::kEnglish;
+        ui::PageContext context{text, french, g_dpi_scale, title != nullptr ? title : body, link};
+        ImGui::BeginChild("##navigation", ImVec2(230 * g_dpi_scale, 0), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_NoScrollbar);
+        draw_navigation(page, text, g_dpi_scale);
+        ImGui::EndChild();
+        ImGui::SameLine(0, 0);
+        ImGui::BeginChild("##page", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+        switch (page) {
+            case Page::Test:
+                ui::draw_test_page(context, view);
+                break;
+            case Page::Preferences:
+                ui::draw_preferences_page(context);
+                break;
+        }
+        ImGui::EndChild();
         ImGui::End();
         ImGui::Render();
 
-        const ImVec4 clear = ImGui::ColorConvertU32ToFloat4(kPage);
+        const ImVec4 clear = ImGui::ColorConvertU32ToFloat4(ui::kPage);
         const float clear_colour[4] = {clear.x, clear.y, clear.z, 1.0f};
         g_context->OMSetRenderTargets(1, &g_target, nullptr);
         g_context->ClearRenderTargetView(g_target, clear_colour);

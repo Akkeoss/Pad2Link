@@ -8,6 +8,13 @@ controller's state, the battery level, and whether the headset or the microphone
 
 Settings are saved in `%APPDATA%\Pad2Link\settings.toml`.
 
+## Language
+
+*Default: Windows' language.*
+
+French or English, for Pad2Link's window and its icon's menu. The choice applies at once,
+without restarting.
+
 ## Sound on the controller when a headset is plugged in
 
 *On by default.*

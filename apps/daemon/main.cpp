@@ -359,6 +359,31 @@ void follow_jack(const View& s) {
     remember_audio_devices();
 }
 
+// The texts for a language setting ("auto": Windows' display language).
+const Strings* strings_for(const std::string& language) {
+    if (language == "fr") {
+        return &kFrench;
+    }
+    if (language == "en") {
+        return &kEnglish;
+    }
+    return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH ? &kFrench : &kEnglish;
+}
+
+bool apply_language(const std::string& language) {
+    if (!valid_language(language)) {
+        return false;
+    }
+    if (app.settings.language != language) {
+        app.settings.language = language;
+        save_settings(app.settings_path, app.settings);
+        app.text = strings_for(language);
+        app.log.write("language: " + language);
+        update_tray(false);  // the tooltip in the new language
+    }
+    return true;
+}
+
 // The settings the menu and the clients change. False for an unknown name.
 bool apply_setting(std::string_view name, bool on) {
     if (name == "auto_audio_switch") {
@@ -393,7 +418,8 @@ ipc::Message settings_reply() {
     return {{"ok", "1"},
             {"auto_audio_switch", app.settings.auto_audio_switch ? "1" : "0"},
             {"keep_headset_ready", app.settings.keep_headset_ready ? "1" : "0"},
-            {"start_with_windows", autostart_enabled() ? "1" : "0"}};
+            {"start_with_windows", autostart_enabled() ? "1" : "0"},
+            {"language", app.settings.language}};
 }
 
 ipc::Message status_reply() {
@@ -492,6 +518,9 @@ ipc::Message answer(const ipc::Message& request) {
     if (command == "set") {
         const auto name = ipc::get(request, "name").value_or("");
         const auto value = ipc::get(request, "value").value_or("");
+        if (name == "language") {
+            return apply_language(value) ? settings_reply() : ipc::Message{{"ok", "0"}, {"error", "language must be auto, fr or en"}};
+        }
         if (value != "0" && value != "1") {
             return {{"ok", "0"}, {"error", "value must be 0 or 1"}};
         }
@@ -675,6 +704,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                                          : "DirectInput name: could not be written");
     app.settings_path = settings_file();
     app.settings = load_settings(app.settings_path);
+    app.text = strings_for(app.settings.language);
     app.audio.set_remembered(app.settings.previous_audio_devices);
     // Before any controller connects, the defaults are the user's own (a controller plugged over
     // USB is left out by its adapter name).

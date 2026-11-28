@@ -73,6 +73,7 @@ int cmd_daemon(int argc, char** argv) {
         std::fprintf(stderr, "Usage: pad2link-cli daemon status\n"
                              "       pad2link-cli daemon settings\n"
                              "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n"
+                             "       pad2link-cli daemon set language auto|fr|en\n"
                              "       pad2link-cli daemon watch [--seconds N]   (the input states it pushes)\n");
         return 2;
     };

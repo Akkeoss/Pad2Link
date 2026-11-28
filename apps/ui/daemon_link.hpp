@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "pad2link/ipc/pipe_win.hpp"
 #include "pad2link/protocol/calibration.hpp"
@@ -32,6 +34,14 @@ struct StatusSnapshot {
     std::optional<protocol::StickCalibration> left_stick, right_stick;  // when the daemon read them
 };
 
+struct SettingsSnapshot {
+    bool known = false;  // read from the daemon at least once
+    bool auto_audio_switch = false;
+    bool keep_headset_ready = false;
+    bool start_with_windows = false;
+    std::string language;  // auto, fr or en
+};
+
 class DaemonLink {
 public:
     DaemonLink() = default;
@@ -44,15 +54,23 @@ public:
 
     [[nodiscard]] InputSnapshot input() const;
     [[nodiscard]] StatusSnapshot status() const;
+    [[nodiscard]] SettingsSnapshot settings() const;
+    // Shown at once, sent to the daemon on the background thread (within 100 ms).
+    void set_setting(const std::string& name, bool on);
+    void set_setting(const std::string& name, const std::string& value);
 
 private:
     void poll_status();
+    void refresh();
+    void send_pending();
 
     ipc::Watcher watcher_;
     mutable std::mutex mutex_;
     InputSnapshot input_;
     std::chrono::steady_clock::time_point input_time_{};
     StatusSnapshot status_;
+    SettingsSnapshot settings_;
+    std::vector<std::pair<std::string, std::string>> pending_;  // settings to send
     std::atomic<bool> stopping_{false};
     std::thread status_thread_;
 };

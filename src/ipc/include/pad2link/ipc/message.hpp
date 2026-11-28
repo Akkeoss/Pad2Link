@@ -12,8 +12,9 @@
 //                        neutral,max,min,y neutral,max,min, when read);
 //                        Bluetooth: address, attached (the virtual controller), headset_stream,
 //                        microphone, connection_interval_ms, report_hz
-//   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows
-//   command=set, name=<a settings key>, value=0|1 -> the new settings
+//   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows, language
+//                        (auto|fr|en: the window's and the icon's)
+//   command=set, name=<a settings key>, value=0|1 (language: auto|fr|en) -> the new settings
 //   command=watch     -> ok=1, then the daemon pushes "event" messages until the client leaves:
 //                        event=input: link (bluetooth|usb), report (05|09), buttons (hex, the
 //                        protocol's button bits), lx ly rx ry (raw 12-bit stick values), t (ms)
