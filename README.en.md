@@ -1,78 +1,121 @@
 <p align="center"><img src="assets/branding/png/pad2link-256.png" alt="Pad2Link logo: a D-pad and four buttons" width="128"></p>
 
-# Pad2Link
+<h1 align="center">Pad2Link</h1>
 
-*[Français](README.md)*
+<p align="center">
+  <a href="https://github.com/Akkeoss/Pad2Link/releases/latest"><img src="https://img.shields.io/github/v/release/Akkeoss/Pad2Link?label=version" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-green" alt="MIT licence"></a>
+</p>
+
+<p align="center"><i><a href="README.md">Français</a></i></p>
 
 **Pad2Link brings the Nintendo Switch 2 Pro Controller to Windows, over Bluetooth or USB:
 buttons, gyro, rumble, headset and microphone all work.**
 
-The controller is seen as the genuine one (no Xbox controller emulation): Windows, DirectInput,
-SDL games and Steam see it as it is, with its GL, GR and C buttons.
+The controller is seen as the genuine one, without Xbox controller emulation: Windows,
+DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
 
-<p align="center"><img src="assets/screenshots/test.png" alt="The Test inputs page: the controller drawing, the top and back buttons, the sticks, the gyroscope and the accelerometer" width="720"></p>
+<p align="center"><img src="assets/screenshots/en/test.png" alt="The Test inputs page: the controller drawing with A and ZR pressed, the left stick tilted, the gyroscope and the accelerometer" width="760"></p>
 
-## Status
+## Highlights
 
-Everything works day to day on the development machine, over Bluetooth and USB. Before version
-1.0: pairing from the window, the fast link set up automatically and the installer. See the
-[roadmap](docs/ROADMAP.md) (in French).
+- **Bluetooth and USB**: plugging the cable in moves the controller to USB; unplugged, a button
+  press brings it back over Bluetooth.
+- **Every input**: every button, sticks calibrated with the controller's own calibration,
+  gyroscope and accelerometer, rumble, player LEDs.
+- **Headset and microphone** plugged into the controller, over Bluetooth as over USB. Windows
+  switches to the headset when it is plugged in and back to your own devices when it is unplugged,
+  with the volume brought down to 70 % at most for your ears.
+- **Responsive**: less than 0.3 ms added for 99 % of the reports, and an exchange every 7.5 ms with
+  the fast link.
+- **Simple**: an installer without administrator rights, pairing from the window, a notification
+  area icon with the battery, one-click updates. In English and French.
+
+## Installation
+
+1. Download `Pad2Link-x.y.z-setup.exe` from the
+   [latest release](https://github.com/Akkeoss/Pad2Link/releases/latest).
+2. Run it and click **Install**. Pad2Link is installed for your account, without administrator
+   rights. The [usbip-win2](https://github.com/vadimgrn/usbip-win2) driver (signed by Microsoft),
+   used for the controller over Bluetooth, is installed next, after Windows' permission.
+3. Restart Windows when the installer asks for it.
+
+> [!NOTE]
+> The installer is not signed yet: Windows SmartScreen may show "Windows protected your PC". Click
+> **More info**, then **Run anyway**.
+
+<p align="center"><img src="assets/screenshots/en/setup.png" alt="Pad2Link's installer: the logo, the Install button and the Start with Windows box" width="440"></p>
+
+## Getting started
+
+1. When the installation ends, Pad2Link's window opens on the **Controller** page. Later, a click
+   on the notification area icon opens it again.
+2. **Pair the controller** (Bluetooth, once): click **Pair with this PC**, then press the SYNC
+   button on top of the controller. The controller keeps one device only: a console it was paired
+   with will have to pair it again.
+3. **Enable the fast link** (recommended): it brings the controller to 7.5 ms instead of 15 ms,
+   which the headset and the microphone need over Bluetooth. Windows asks for its permission, then
+   one restart is needed. **Disable** removes it at once.
+4. From then on, any button reconnects the controller. For USB, just plug it in.
+
+## The window
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/en/controller.png" alt="The Controller page: the controller's sheet, Identify, Switch off, fast link"></td>
+    <td width="50%"><img src="assets/screenshots/en/audio.png" alt="The Audio page: jack, sound and microphone tests, volume"></td>
+  </tr>
+  <tr>
+    <td><b>Controller</b>: firmware, battery, calibration, serial number hidden; Identify, Switch
+    off, pairing and fast link.</td>
+    <td><b>Audio</b>: a tone on the left then on the right in the headset, the volume, the
+    microphone meter.</td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/en/diagnostic.png" alt="The Diagnostics page: report rate, Bluetooth interval, latency, virtual controller"></td>
+    <td><img src="assets/screenshots/en/preferences.png" alt="The Preferences page: language, audio switch, headset output kept ready, start with Windows"></td>
+  </tr>
+  <tr>
+    <td><b>Diagnostics</b>: link, latency, virtual controller; to copy into a problem
+    report.</td>
+    <td><b>Preferences</b>: language, audio switch, start with Windows, automatic updates.
+    Explained in <a href="docs/OPTIONS.en.md">docs/OPTIONS.en.md</a>.</td>
+  </tr>
+</table>
+
+## Updates
+
+Once a day, Pad2Link looks for a new release here (a plain request to GitHub, nothing about you).
+When there is one, a notification says so and the window offers **Update**: the download is
+checked (SHA-256), then Pad2Link closes, updates and starts again in a few seconds, without an
+administrator prompt. Updates can also install themselves. The **About** page checks on demand.
+
+## Uninstalling
+
+From Windows' **Installed apps**. Uninstalling removes the fast link (Windows forgets the
+controller) and offers to remove usbip-win2 and your settings too.
+
+## Requirements
+
+- Windows 11, 64-bit, and a Bluetooth LE adapter for Bluetooth.
+- A Nintendo Switch 2 Pro Controller. The headset sound over Bluetooth needs firmware 2.0.0 or
+  later (tested with 2.1.11, updated by a Switch 2).
 
 ## How it works
 
-Over USB, the controller is simply plugged in. Over Bluetooth, nothing works out of the box on
-Windows: the controller speaks a proprietary Bluetooth LE protocol and refuses the standard
-pairing. Pad2Link speaks that protocol and presents the controller to Windows as if it were
-plugged over USB, through a virtual USB controller ([usbip-win2](https://github.com/vadimgrn/usbip-win2),
-a driver signed by Microsoft). The path adds less than 0.3 ms for 99 % of the reports.
+Over USB, Windows uses the controller directly. Over Bluetooth, nothing works out of the box: the
+controller speaks a proprietary Bluetooth LE protocol and refuses the standard pairing. Pad2Link
+speaks that protocol and presents the controller to Windows as if it were plugged over USB,
+through a virtual USB controller (usbip-win2).
 
 ```
 Controller ──Bluetooth LE──▶ pad2link-daemon ──local USB/IP──▶ virtual USB controller 057E:2069 ──▶ games
            └──USB cable────▶ Windows directly (Pad2Link reads the battery and the jack)
 ```
 
-## Features
-
-- **Bluetooth and USB**, switching from one to the other when the cable is plugged in.
-- **Inputs**: every button, calibrated sticks, gyroscope and accelerometer, rumble, player LEDs.
-- **Audio**: a headset and microphone plugged into the controller, over Bluetooth as over USB.
-  Windows switches to the controller's headset when it is plugged in and back to your own devices
-  when it is unplugged, with the volume brought down to 70 % at most for your ears.
-- **Notification area icon**: battery, the controller's state, a menu. A left click opens the
-  window.
-- **Window** in French and English:
-  - **Controller**: information sheet (firmware, serial number hidden, calibration…), Identify,
-    Switch off;
-  - **Test inputs**: every button, the sticks, the motion, the report rate, a rumble test;
-  - **Audio**: a tone on the left then on the right in the headset, volume, microphone meter;
-  - **Diagnostics**: link, latency, virtual controller, to copy into a problem report;
-  - **Preferences** and **About**.
-
-<p align="center">
-  <img src="assets/screenshots/audio.png" alt="The Audio page" width="360">
-  <img src="assets/screenshots/diagnostic.png" alt="The Diagnostics page" width="360">
-</p>
-
-The settings are explained in [docs/OPTIONS.en.md](docs/OPTIONS.en.md).
-
-## Requirements
-
-- Windows 11 and a Bluetooth LE adapter (for Bluetooth).
-- [usbip-win2](https://github.com/vadimgrn/usbip-win2) for the virtual controller over Bluetooth
-  (the installer will include it).
-- A Nintendo Switch 2 Pro Controller; the headset sound over Bluetooth needs firmware 2.0.0 or
-  later (tested with 2.1.11, updated by a Switch 2).
-
-## Trying it today
-
-Until the installer:
-
-1. Install [usbip-win2](https://github.com/vadimgrn/usbip-win2/releases) (0.9.8.1 tested).
-2. Build Pad2Link (see below).
-3. Pair the controller once, with the daemon closed: `pad2link-cli pair --ble`, then press the
-   SYNC button on top of the controller. Beware, the controller keeps one device only: a console
-   will have to pair it again.
-4. Start `pad2link-daemon.exe`. From then on, any button reconnects the controller to the PC.
+The **fast link** records the controller in Windows as a paired device, with the key of the
+Nintendo pairing: Windows then asks it for a 7.5 ms interval instead of 15 ms.
 
 ## Building
 
@@ -97,7 +140,9 @@ machine and are never redistributed. With Visual Studio Build Tools (`tools/setu
 `tools/win-build.sh windows-debug` builds with MSVC, like the CI.
 
 The executables: `pad2link-daemon` (the icon and the Bluetooth bridge), `pad2link-ui` (the
-window), `pad2link-cli` (diagnostics and research).
+window), `pad2link-setup` (the installer, which carries usbip-win2's, downloaded and checked by
+CMake), `pad2link-fastlink` (the fast link's administrator step) and `pad2link-cli` (diagnostics
+and research).
 
 ## Layout
 
@@ -106,23 +151,26 @@ window), `pad2link-cli` (diagnostics and research).
 | `src/protocol` | The controller's protocol, portable (C++20, no exceptions, no allocation, no system headers) |
 | `src/transport`, `src/usb_win`, `src/ble_win` | The USB and Bluetooth LE transports |
 | `src/usb_emu`, `src/bridge` | The virtual USB controller (USB/IP server) and the Bluetooth bridge |
-| `src/audio_win`, `src/session_win`, `src/ipc` | Windows audio, sessions, the daemon's pipe |
-| `apps/` | The daemon, the window and the CLI |
-| `tools/`, `fixtures/` | USB capture, controller drawing, icons; captures of the real controller |
+| `src/audio_win`, `src/session_win`, `src/ipc`, `src/update` | Windows audio, sessions and fast link, the daemon's pipe, versions |
+| `apps/` | The daemon, the window (`ui`, `ui_host`), the installer, the fast link and the CLI |
+| `tools/`, `fixtures/` | USB capture, controller drawing, icons, screenshots; captures of the real controller |
 | `docs/` | Options, roadmap, references, [headset audio research](docs/research/audio-casque-bluetooth.md) (in French) |
 
 ## Contributing
 
 Captures of the real controller are valuable: see [docs/CAPTURE.md](docs/CAPTURE.md). To report a
-problem, attach the text from "Copy the diagnostics" (Diagnostics page) and the log
-(`%LOCALAPPDATA%\Pad2Link\logs`). Commits follow
-[Conventional Commits](https://www.conventionalcommits.org/).
+problem, attach the text from **Copy the diagnostics** (Diagnostics page) and the log
+(`%LOCALAPPDATA%\Pad2Link\logs`). This README's screenshots are made again with
+`tools/screenshots/capture.ps1`. Commits follow
+[Conventional Commits](https://www.conventionalcommits.org/). What comes next is in the
+[roadmap](docs/ROADMAP.md) (in French).
 
 ## Credits
 
-Pad2Link builds on the reverse engineering of ndeadly, Nadeflore, SDL, BlueRetro, jony25,
-PicoSwitch2, switch2-pico, BetterJoy2 and others: see [docs/REFERENCES.md](docs/REFERENCES.md)
-and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Pad2Link is made and maintained by [Akkeoss](https://github.com/Akkeoss). It builds on the
+reverse engineering of ndeadly, Nadeflore, SDL, BlueRetro, jony25, PicoSwitch2, switch2-pico,
+BetterJoy2 and others: see [docs/REFERENCES.md](docs/REFERENCES.md) and
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Disclaimer
 
@@ -133,4 +181,4 @@ the controller.
 
 ## Licence
 
-[MIT](LICENSE). Third-party components and their licences: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE) © 2026 Akkeoss. Third-party components and their licences: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

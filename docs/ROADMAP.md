@@ -21,12 +21,18 @@
 - **Liaison rapide** (7,5 ms au lieu de 15 ms, nécessaire au son du casque et au micro en
   Bluetooth) : Windows enregistre la manette comme un appareil appairé, avec la clé de
   l'appairage Nintendo, après l'invite d'élévation et un redémarrage. Pad2Link la met à jour quand
-  la manette est appairée de nouveau.
+  la manette est appairée de nouveau ; « Désactiver » fait oublier la manette à Windows, aussitôt.
+- **Installeur** : pour le compte de l'utilisateur, sans droits administrateur ; usbip-win2
+  installé avec le strict nécessaire après l'autorisation de Windows ; démarrage avec Windows. La
+  désinstallation retire la liaison rapide et, sur demande, usbip-win2 et les réglages.
+- **Mise à jour en ligne** : le daemon regarde une fois par jour les versions publiées sur GitHub,
+  vérifie le téléchargement (SHA-256) et met Pad2Link à jour sans invite administrateur, sur
+  demande ou automatiquement.
 
-## Avant la version 1.0
+## Ensuite
 
-- **Installeur** : Pad2Link et usbip-win2 en une seule installation, démarrage avec Windows.
-- **Mise à jour en ligne** : le daemon propose les nouvelles versions publiées sur GitHub.
+- Signer l'installeur et les exécutables (SignPath ou OSSign, pour les projets libres), pour que
+  SmartScreen ne les signale plus.
 
 ## Plus tard
 
