@@ -204,8 +204,8 @@ struct Bridge::Impl {
             if (is_flash_read(command)) {
                 flash_cache[proto::read_u32le(command, 12)] = *response;
             }
+            count(&Stats::commands_forwarded);  // before the answer, like the others
             device.push_command_response(*response);
-            count(&Stats::commands_forwarded);
             if (trace) {
                 const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sent_at).count();
                 log(command_name(command) + " forwarded, answered in " + std::to_string(ms) + " ms");
@@ -220,8 +220,8 @@ struct Bridge::Impl {
 
     void serve_cached(const Bytes& command, Bytes response) {
         response[2] = command[2];  // the host's transport byte
+        count(&Stats::commands_cached);  // before the answer: whoever sees it sees the count too
         device.push_command_response(response);
-        count(&Stats::commands_cached);
         if (trace) {
             log(command_name(command) + " served from the cache");
         }
