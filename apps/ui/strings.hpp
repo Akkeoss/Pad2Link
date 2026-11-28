@@ -19,8 +19,6 @@ struct Strings {
     const char* not_connected;
     const char* battery;   // followed by a percentage
     const char* charging;
-    const char* top;       // the buttons on the top edge
-    const char* back;      // the buttons on the back
     const char* left_stick;
     const char* right_stick;
     const char* gyro;      // followed by the rates around x, y, z in degrees per second
@@ -32,6 +30,10 @@ struct Strings {
     const char* jitter;
     const char* test_rumble;
     const char* test_rumble_text;
+    const char* copy_inputs;
+    const char* buttons;   // in the copied inputs: the pressed buttons
+    const char* none;
+    const char* pressed;
     // Controller
     const char* info_link;
     const char* info_address;
@@ -126,8 +128,6 @@ inline const Strings kFrench{
     "Non connectée",
     "Batterie ~",
     " (en charge)",
-    "Dessus",
-    "Dos",
     "Stick gauche",
     "Stick droit",
     "Gyroscope",
@@ -139,6 +139,10 @@ inline const Strings kFrench{
     "gigue",
     "Tester les vibrations",
     "Le moteur gauche vibre, puis le droit.",
+    "Copier dans le presse-papier",
+    "Boutons",
+    "aucun",
+    "Appuyé",
     "Connexion",
     "Adresse Bluetooth",
     "Firmware",
@@ -243,8 +247,6 @@ inline const Strings kEnglish{
     "Not connected",
     "Battery ~",
     " (charging)",
-    "Top",
-    "Back",
     "Left stick",
     "Right stick",
     "Gyroscope",
@@ -256,6 +258,10 @@ inline const Strings kEnglish{
     "jitter",
     "Test the rumble",
     "The left motor vibrates, then the right one.",
+    "Copy to clipboard",
+    "Buttons",
+    "none",
+    "Pressed",
     "Connection",
     "Bluetooth address",
     "Firmware",

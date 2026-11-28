@@ -1,10 +1,11 @@
-// Test the inputs: the controller from the front (pressed buttons lit, stick caps moving), the
-// buttons it cannot show as chips below (like Steam's lists), the sticks' values and the motion.
+// Test the inputs, like Steam's test screen: the controller from the front (pressed buttons lit,
+// stick caps moving), two wide buttons (rumble, copy), then a column of values per side: the
+// buttons the front cannot show, the sticks, the motion.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
-#include <span>
 #include <string>
 
 #include "controller_view.hpp"
@@ -12,6 +13,7 @@
 #include "pages.hpp"
 #include "pad2link/protocol/calibration.hpp"
 #include "pad2link/protocol/report.hpp"
+#include "pad2link/version.hpp"
 #include "strings.hpp"
 
 namespace pad2link::ui {
@@ -26,35 +28,41 @@ float stick_value(std::uint16_t raw, const std::optional<proto::StickCalibration
     return proto::apply_axis_calibration(stick ? (y ? stick->y : stick->x) : typical, raw);
 }
 
-std::string axis_text(const char* name, float x, float y, bool french) {
-    const auto shown = [](float v) { return std::fabs(v) < 0.005f ? 0.0f : v; };  // no "-0.00"
-    char text[96];
-    std::snprintf(text, sizeof(text), "%s    x %+.2f    y %+.2f", name, static_cast<double>(shown(x)),
-                  static_cast<double>(shown(y)));
-    std::string s = text;
+std::string decimal(std::string text, bool french) {
     if (french) {
-        std::replace(s.begin(), s.end(), '.', ',');
+        std::replace(text.begin(), text.end(), '.', ',');
     }
-    return s;
+    return text;
 }
 
-// "Gyroscope   x +12   y -3   z +0 °/s", or a dash while the daemon sends none.
-std::string motion_text(const char* name, const std::optional<std::array<float, 3>>& v, int decimals, const char* unit,
-                        bool french) {
-    char text[128];
+double shown(float v, int decimals) {  // no "-0.00"
+    return std::fabs(v) < 0.5 * std::pow(10.0, -decimals) ? 0.0 : static_cast<double>(v);
+}
+
+std::string stick_text(float x, float y, bool french) {
+    char text[64];
+    std::snprintf(text, sizeof(text), "x %+.2f   y %+.2f", shown(x, 2), shown(y, 2));
+    return decimal(text, french);
+}
+
+// "x +12   y -3   z +0 °/s", or a dash while the daemon sends none.
+std::string motion_text(const std::optional<std::array<float, 3>>& v, int decimals, const char* unit, bool french) {
     if (!v) {
-        std::snprintf(text, sizeof(text), "%s    -", name);
-        return text;
+        return "-";
     }
-    const double zero = 0.5 * std::pow(10.0, -decimals);
-    const auto shown = [zero](float x) { return std::fabs(x) < zero ? 0.0 : static_cast<double>(x); };  // no "-0"
-    std::snprintf(text, sizeof(text), "%s    x %+.*f   y %+.*f   z %+.*f %s", name, decimals, shown((*v)[0]), decimals,
-                  shown((*v)[1]), decimals, shown((*v)[2]), unit);
-    std::string s = text;
-    if (french) {
-        std::replace(s.begin(), s.end(), '.', ',');
-    }
-    return s;
+    char text[96];
+    std::snprintf(text, sizeof(text), "x %+.*f   y %+.*f   z %+.*f %s", decimals, shown((*v)[0], decimals), decimals,
+                  shown((*v)[1], decimals), decimals, shown((*v)[2], decimals), unit);
+    return decimal(text, french);
+}
+
+// A row like Steam's lists: the name on the left, the value on the right, lit while pressed.
+void row(ImDrawList* list, ImVec2 at, ImVec2 size, const char* name, const std::string& value, bool lit, float s) {
+    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), lit ? kLit : kHover, 4 * s);
+    const float y = at.y + (size.y - ImGui::GetTextLineHeight()) / 2;
+    list->AddText(ImVec2(at.x + 12 * s, y), lit ? kTextLit : kText, name);
+    const float width = ImGui::CalcTextSize(value.c_str()).x;
+    list->AddText(ImVec2(at.x + size.x - 12 * s - width, y), lit ? kTextLit : kTextDim, value.c_str());
 }
 
 }  // namespace
@@ -96,15 +104,21 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
         ImGui::SameLine(0, 18 * s);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", text.c_str());
     }
+    const char* hint = !status.daemon ? t.no_daemon : status.link == "none" ? t.waiting : !input.fresh ? t.no_input : nullptr;
+    if (hint != nullptr) {
+        ImGui::SameLine(0, 18 * s);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", hint);
+    }
     ImGui::Dummy(ImVec2(0, 22 * s));  // the drawing keeps clear of the header
 
-    // The drawing, as large as the window allows above the chips and values.
+    // The drawing, as large as the window allows above the buttons and the rows.
+    constexpr int kRows = 4;
+    const float row_height = 32 * s, row_gap = 6 * s, button_height = 40 * s;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float below = 224 * s;  // the chips, the values, the rumble button
+    const float below = 12 * s + button_height + 16 * s + kRows * (row_height + row_gap);
     const ImVec2 natural = view.size();
     const float width = std::max(100.0f, std::min(avail.x, (avail.y - below) * natural.x / natural.y));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float left = origin.x + (avail.x - width) / 2;
     ControllerInput state;
     if (input.fresh) {
         state.buttons = input.buttons;
@@ -113,74 +127,77 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
         state.rx = stick_value(input.rx, status.right_stick, false);
         state.ry = stick_value(input.ry, status.right_stick, true);
     }
-    view.draw(list, ImVec2(left, origin.y), width, state);
-    ImGui::Dummy(ImVec2(avail.x, width * natural.y / natural.x + 10 * s));
+    view.draw(list, ImVec2(origin.x + (avail.x - width) / 2, origin.y), width, state);
+    ImGui::Dummy(ImVec2(avail.x, width * natural.y / natural.x + 12 * s));
 
-    // The buttons the front cannot show, like Steam's lists.
-    const ImVec2 chip_size(64 * s, 34 * s);
-    const float gap = 12 * s;
-    struct Chip {
-        const char* name;
-        std::uint32_t bit;
-    };
-    static constexpr Chip kTop[] = {{"L", proto::button::kL}, {"ZL", proto::button::kZL}, {"R", proto::button::kR},
-                                    {"ZR", proto::button::kZR}};
-    static constexpr Chip kBack[] = {{"GL", proto::button::kGL}, {"GR", proto::button::kGR}};
-    struct Group {
-        const char* title;
-        std::span<const Chip> chips;
-    };
-    const Group groups[] = {{t.top, kTop}, {t.back, kBack}};
-    const float groups_width = 6 * chip_size.x + 4 * gap + 48 * s;
-    const float groups_left = left + std::max(0.0f, (width - groups_width) / 2);
-    float x = groups_left;
-    const float y = ImGui::GetCursorScreenPos().y;
-    for (const auto& group : groups) {
-        list->AddText(ImVec2(x, y), kTextDim, group.title);
-        float cx = x;
-        for (const auto& chip_ : group.chips) {
-            chip(list, ImVec2(cx, y + ImGui::GetTextLineHeightWithSpacing() + 4 * s), chip_size, chip_.name,
-                 input.fresh && (input.buttons & chip_.bit) != 0, s);
-            cx += chip_size.x + gap;
-        }
-        x = cx + 48 * s - gap;
-    }
-    ImGui::Dummy(ImVec2(avail.x, ImGui::GetTextLineHeightWithSpacing() + chip_size.y + 18 * s));
+    // Two columns, one per side of the controller.
+    const float total = std::min(avail.x, 760 * s);
+    const float gap = 24 * s;
+    const float column = (total - gap) / 2;
+    const float left = origin.x + (avail.x - total) / 2;
+    const float right = left + column + gap;
 
-    // The sticks' values, grey, and what is missing when nothing moves.
-    ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kLine));
-    ImGui::TextUnformatted(axis_text(t.left_stick, state.lx, state.ly, c.french).c_str());
-    ImGui::SameLine(groups_left + groups_width / 2 + 24 * s - ImGui::GetWindowPos().x);
-    ImGui::TextUnformatted(axis_text(t.right_stick, state.rx, state.ry, c.french).c_str());
-    if (input.fresh) {
-        ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
-        ImGui::TextUnformatted(motion_text(t.gyro, input.gyro, 0, "°/s", c.french).c_str());
-        ImGui::SameLine(groups_left + groups_width / 2 + 24 * s - ImGui::GetWindowPos().x);
-        ImGui::TextUnformatted(motion_text(t.accel, input.accel, 2, "g", c.french).c_str());
-    }
-    ImGui::PopStyleColor();
-    const char* hint = !status.daemon ? t.no_daemon : status.link == "none" ? t.waiting : !input.fresh ? t.no_input : nullptr;
-    if (hint != nullptr) {
-        ImGui::Spacing();
-        ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", hint);
-        return;
-    }
-
-    // Test the rumble: each motor in turn.
-    ImGui::Dummy(ImVec2(0, 10 * s));
-    ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
-    if (ImGui::Button(t.test_rumble)) {
+    // Rumble and copy, as wide as the columns.
+    const std::string gyro = motion_text(input.gyro, 0, "°/s", c.french);
+    const std::string accel = motion_text(input.accel, 2, "g", c.french);
+    const std::string left_stick = stick_text(state.lx, state.ly, c.french);
+    const std::string right_stick = stick_text(state.rx, state.ry, c.french);
+    ImGui::SetCursorScreenPos(ImVec2(left, ImGui::GetCursorScreenPos().y));
+    if (button(t.test_rumble, input.fresh, ImVec2(column, button_height))) {
         c.link.send("rumble_test");
     }
-    ImGui::PopStyleColor(3);
-    ImGui::SameLine(0, 14 * s);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.test_rumble_text);
+    ImGui::SetItemTooltip("%s", t.test_rumble_text);
+    ImGui::SameLine(0, gap);
+    static std::chrono::steady_clock::time_point copied_at{};
+    const bool copied = std::chrono::steady_clock::now() - copied_at < std::chrono::milliseconds(1500);
+    if (button(copied ? t.copied : t.copy_inputs, input.fresh, ImVec2(column, button_height))) {
+        std::string pressed;
+        for (std::uint32_t bit = 1; bit <= proto::button::kC; bit <<= 1) {
+            if ((input.buttons & bit) != 0) {
+                pressed += std::string(pressed.empty() ? "" : ", ") + proto::button_name(bit);
+            }
+        }
+        char rate[64];
+        std::snprintf(rate, sizeof(rate), "~%.0f Hz, %s %.1f ms", static_cast<double>(input.hz), t.jitter,
+                      static_cast<double>(input.jitter_ms));
+        const std::string colon = c.french ? " : " : ": ";  // French puts a space before the colon
+        const std::string text = std::string("Pad2Link ") + kVersion + ", " + (status.link == "usb" ? t.usb : t.bluetooth) +
+                                 ", " + decimal(rate, c.french) + "\n" + t.buttons + colon + (pressed.empty() ? t.none : pressed) +
+                                 "\n" + t.left_stick + colon + left_stick + "\n" + t.right_stick + colon + right_stick + "\n" +
+                                 t.gyro + colon + gyro + "\n" + t.accel + colon + accel + "\n";
+        ImGui::SetClipboardText(text.c_str());
+        copied_at = std::chrono::steady_clock::now();
+    }
+    ImGui::Dummy(ImVec2(0, 16 * s - ImGui::GetStyle().ItemSpacing.y));
+
+    // The rows: the buttons the front cannot show (L and R light up on the drawing), the sticks,
+    // the motion.
+    const auto lit = [&](std::uint32_t bit) { return input.fresh && (input.buttons & bit) != 0; };
+    const auto pressed_text = [&](std::uint32_t bit) { return std::string(lit(bit) ? t.pressed : "-"); };
+    struct Row {
+        const char* name;
+        std::string value;
+        bool lit;
+    };
+    const Row rows[2][kRows] = {
+        {{"ZL", pressed_text(proto::button::kZL), lit(proto::button::kZL)},
+         {t.left_stick, left_stick, false},
+         {"GL", pressed_text(proto::button::kGL), lit(proto::button::kGL)},
+         {t.gyro, gyro, false}},
+        {{"ZR", pressed_text(proto::button::kZR), lit(proto::button::kZR)},
+         {t.right_stick, right_stick, false},
+         {"GR", pressed_text(proto::button::kGR), lit(proto::button::kGR)},
+         {t.accel, accel, false}},
+    };
+    const float top = ImGui::GetCursorScreenPos().y;
+    for (int side = 0; side < 2; ++side) {
+        for (int i = 0; i < kRows; ++i) {
+            const Row& r = rows[side][i];
+            row(list, ImVec2(side == 0 ? left : right, top + static_cast<float>(i) * (row_height + row_gap)),
+                ImVec2(column, row_height), r.name, r.value, r.lit, s);
+        }
+    }
+    ImGui::Dummy(ImVec2(avail.x, kRows * (row_height + row_gap)));
 }
 
 }  // namespace pad2link::ui

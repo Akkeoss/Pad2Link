@@ -8,17 +8,6 @@ void page_title(const PageContext& c, const char* title) {
     ImGui::PopFont();
 }
 
-void chip(ImDrawList* list, ImVec2 at, ImVec2 size, const char* label, bool lit, float scale) {
-    const float r = 6.0f * scale;
-    const ImVec2 end(at.x + size.x, at.y + size.y);
-    if (lit) {
-        list->AddRectFilled(at, end, kLit, r);
-    }
-    list->AddRect(at, end, kLine, r, 0, 1.5f * scale);
-    const ImVec2 text = ImGui::CalcTextSize(label);
-    list->AddText(ImVec2(at.x + (size.x - text.x) / 2, at.y + (size.y - text.y) / 2), lit ? kTextLit : kTextDim, label);
-}
-
 bool button(const char* label, bool enabled, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));

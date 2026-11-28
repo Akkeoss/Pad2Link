@@ -41,8 +41,10 @@ OUT = ROOT / "assets" / "controller"
 WIDTH, HEIGHT = 148.0, 106.0  # mm (the drawing's box; the controller measures 148 x 105)
 CX = WIDTH / 2
 
-# Colours of the default (dark) theme; the UI recolours by id.
-LINE = "#67707B"        # every line
+# Colours of the default (dark) theme, like Steam's controller screen: the outline, the buttons
+# and the emblem stand out in a light colour, the face plate and the outer rings stay grey.
+BRIGHT = "#E2E6EA"      # the outline, the buttons, the sticks, the emblem
+LINE = "#67707B"        # the face plate, the rings around the sticks and in HOME
 BACKGROUND = "#0D131B"  # inside the drawing (the page's colour)
 LIT = "#3A7BD5"         # (UI) a pressed button
 
@@ -140,20 +142,20 @@ def text_path(text: str, centre: tuple[float, float], height: float) -> str:
 
 
 # --- SVG elements ----------------------------------------------------------------------------------
-THICK, MEDIUM, THIN, HAIR = 0.62, 0.42, 0.3, 0.17  # stroke widths, mm
+OUTLINE, THICK, MEDIUM, THIN, HAIR = 1.0, 0.62, 0.42, 0.3, 0.17  # stroke widths, mm
 
 
-def line(width: float) -> str:
-    return f'fill="none" stroke="{LINE}" stroke-width="{f(width)}" stroke-linecap="round" stroke-linejoin="round"'
+def line(width: float, colour: str = BRIGHT) -> str:
+    return f'fill="none" stroke="{colour}" stroke-width="{f(width)}" stroke-linecap="round" stroke-linejoin="round"'
 
 
 def shape(width: float) -> str:
     """A button or a body: filled with the background, so that the UI can light it up."""
-    return f'fill="{BACKGROUND}" stroke="{LINE}" stroke-width="{f(width)}" stroke-linejoin="round"'
+    return f'fill="{BACKGROUND}" stroke="{BRIGHT}" stroke-width="{f(width)}" stroke-linejoin="round"'
 
 
 def solid() -> str:
-    return f'fill="{LINE}"'
+    return f'fill="{BRIGHT}"'
 
 
 def circle(id_: str, c, r: float, attrs: str) -> str:
@@ -171,6 +173,7 @@ def path(id_: str, d: str, attrs: str) -> str:
 
 
 FRAME = 0.6  # mm around the drawing's box: the outline reaches the box, its stroke must not be cut
+assert FRAME >= OUTLINE / 2
 
 
 def svg(width: float, height: float, title: str, body: list[str]) -> str:
@@ -203,9 +206,11 @@ OUTLINE_LEFT = [
 L_BUTTON_UPPER = OUTLINE_LEFT[3:17]     # the L button follows the outline...
 L_BUTTON_LOWER = [(106, 88), (125, 74), (150, 60), (178, 49), (210, 39), (245, 31), (280, 25),
                   (315, 19), (348, 14)]  # ...down to this edge
-# The face plate: under the L button, down the side and round to the bottom (a U).
-PANEL_LEFT = [(500, 23), (430, 23.5), (360, 25), (318, 27), (282, 31), (247, 37), (212, 45), (180, 55),
-              (152, 66), (128, 80), (110, 95), (100, 130), (96, 170), (96, 205), (101, 250), (112, 296),
+# The face plate: from the outline at the L button's lower end, down the side and round to the
+# bottom (a U, open at the top like the real one: under L and R, and between them, the edge is the
+# outline alone). It starts at the inner edge of the outline's stroke, not over it (0.7 mm from
+# the outline's centre line, more than half the outline plus half the plate's line).
+PANEL_LEFT = [(104.4, 99), (100, 130), (96, 170), (96, 205), (101, 250), (112, 296),
               (125, 340), (142, 379), (160, 405), (178, 426), (207, 455), (230, 468), (252, 474),
               (300, 477), (400, 477), (500, 477)]
 
@@ -230,9 +235,9 @@ def outline_path() -> str:
 
 
 def front() -> str:
-    e = [path("body", outline_path(), shape(THICK))]
+    e = [path("body", outline_path(), shape(OUTLINE))]
     panel = [u(*p) for p in PANEL_LEFT]
-    e.append(path("panel", catmull(panel[:-1] + mirror(panel[1:])[::-1], closed=True), line(THIN)))
+    e.append(path("panel", catmull(panel + mirror(panel[:-1])[::-1], closed=False), line(THIN, LINE)))
     # L and R along the top corners.
     upper, lower = [u(*p) for p in L_BUTTON_UPPER], [u(*p) for p in L_BUTTON_LOWER]
     e.append(path("btn_l", crescent(upper, lower), shape(MEDIUM)))
@@ -241,7 +246,7 @@ def front() -> str:
     # Sticks: two thin rings, the cap, its inner ring.
     for name, c in (("stick_l", STICK_L), ("stick_r", STICK_R)):
         mm = u(*c)
-        e.append(circle(f"{name}.rim", mm, STICK_RINGS[0] * MM, line(HAIR)))
+        e.append(circle(f"{name}.rim", mm, STICK_RINGS[0] * MM, line(HAIR, LINE)))
         e.append(circle(f"{name}.well", mm, STICK_RINGS[1] * MM, line(THIN)))
         e.append(circle(name, mm, STICK_CAP * MM, shape(THICK)))
         e.append(circle(f"{name}.glyph", mm, STICK_INNER * MM, line(HAIR)))
@@ -298,7 +303,7 @@ def front() -> str:
     e.append(circle("btn_capture.glyph", c, 13.5 * MM, line(HAIR)))
     hx, hy = u(*HOME)
     e.append(circle("btn_home", (hx, hy), HOME_R * MM, shape(THIN)))
-    e.append(circle("btn_home.ring", (hx, hy), HOME_INNER * MM, line(HAIR)))
+    e.append(circle("btn_home.ring", (hx, hy), HOME_INNER * MM, line(HAIR, LINE)))
     e.append(path("btn_home.glyph", f"M{f(hx - 1.45)} {f(hy - 0.05)} L{f(hx)} {f(hy - 1.35)} L{f(hx + 1.45)} {f(hy - 0.05)} "
                                     f"L{f(hx + 0.95)} {f(hy - 0.05)} L{f(hx + 0.95)} {f(hy + 1.2)} L{f(hx - 0.95)} {f(hy + 1.2)} "
                                     f"L{f(hx - 0.95)} {f(hy - 0.05)} Z", solid()))
@@ -467,7 +472,7 @@ def emblem() -> str:
         parts.append(f'<circle cx="{f(px_)}" cy="{f(py_)}" r="{f(18 * k_icon)}"/>')
     k = 2
     parts.append(f'<path fill-rule="evenodd" d="{trace(emblem_letters(k), (ox, oy), scale / k)}"/>')
-    return f'<g id="emblem" fill="{LINE}">' + "".join(parts) + "</g>"
+    return f'<g id="emblem" fill="{BRIGHT}">' + "".join(parts) + "</g>"
 
 
 # --- preview -----------------------------------------------------------------------------------------
