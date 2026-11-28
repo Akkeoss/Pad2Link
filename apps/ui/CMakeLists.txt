@@ -1,5 +1,15 @@
-add_executable(pad2link-ui WIN32 main.cpp)
-target_link_libraries(pad2link-ui PRIVATE pad2link::protocol pad2link::version user32)
+# The settings and test window (Dear ImGui on Direct3D 11). It talks to the daemon over its pipe.
+find_package(imgui CONFIG REQUIRED)
+find_package(NanoSVG CONFIG REQUIRED)
+
+set(PAD2LINK_FRONT_SVG "${PROJECT_SOURCE_DIR}/assets/controller/s2pro_front.svg")
+configure_file(drawing.rc.in ${CMAKE_CURRENT_BINARY_DIR}/drawing.rc @ONLY)
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/drawing.rc PROPERTIES OBJECT_DEPENDS "${PAD2LINK_FRONT_SVG}")
+
+add_executable(pad2link-ui WIN32 main.cpp controller_view.cpp daemon_link.cpp ${CMAKE_CURRENT_BINARY_DIR}/drawing.rc)
+target_include_directories(pad2link-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(pad2link-ui PRIVATE pad2link::protocol pad2link::version pad2link::ipc imgui::imgui NanoSVG::nanosvg
+                                          d3d11 dxgi user32)
 pad2link_set_warnings(pad2link-ui)
 pad2link_add_app_icon(pad2link-ui)
 pad2link_add_version_info(pad2link-ui "Pad2Link settings")

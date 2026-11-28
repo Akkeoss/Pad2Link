@@ -30,6 +30,32 @@ public:
     bool start(Handler handler, std::string& error);
     void stop();
 
+    // A client that sent command=watch (and got ok=1 from the handler) receives what publish()
+    // sends until it disconnects. Only the latest message is kept: a slow watcher skips states,
+    // one that does not read for 50 ms is dropped. Any thread.
+    void publish(const Message& message);
+    [[nodiscard]] bool has_watchers() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// Subscribes to the daemon (command=watch) and calls the handler with each message it pushes
+// (those with an "event" key), on its own thread. Reconnects when the daemon restarts.
+class Watcher {
+public:
+    using Handler = std::function<void(const Message& event)>;
+
+    Watcher();
+    ~Watcher();  // stops
+    Watcher(const Watcher&) = delete;
+    Watcher& operator=(const Watcher&) = delete;
+
+    void start(Handler handler);
+    void stop();
+    [[nodiscard]] bool connected() const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -47,6 +47,7 @@ struct UsbSession::Impl {
     UsbSessionStatus current;
     LogHandler log_handler;
     StatusHandler status_handler;
+    InputHandler input_handler;  // set before run()
     Clock::time_point last_report{};
     Clock::time_point last_parse{};
     bool changed = false;  // something to publish (set by the report thread)
@@ -81,6 +82,9 @@ struct UsbSession::Impl {
 
     // Input reports (HID thread): battery and jack, read every 250 ms at most.
     void on_report(const transport::InputReport& report) {
+        if (input_handler) {
+            input_handler(report);
+        }
         const auto now = Clock::now();
         std::lock_guard lock(mutex);
         last_report = now;
@@ -119,7 +123,14 @@ struct UsbSession::Impl {
             return false;
         }
         const auto init = transport::initialize_usb(*usb, proto::kPlayerLedPatterns[0]);
+        const auto info = transport::read_device_info(*usb);  // read-only: the sticks' calibration
         usb->release_commands();
+        {
+            std::lock_guard lock(mutex);
+            current.left_stick = info.left_stick;
+            current.right_stick = info.right_stick;
+            changed = true;
+        }
         log("USB start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) +
             " commands answered (the controller leaves Bluetooth)");
         return true;
@@ -186,6 +197,11 @@ void UsbSession::on_log(LogHandler handler) {
 void UsbSession::on_status(StatusHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->status_handler = std::move(handler);
+}
+
+void UsbSession::on_input(InputHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->input_handler = std::move(handler);
 }
 
 void UsbSession::run(const std::function<bool()>& stopping) {

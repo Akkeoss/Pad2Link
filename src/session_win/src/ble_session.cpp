@@ -93,6 +93,7 @@ struct BleSession::Impl {
     std::string error;
     LogHandler log_handler;
     StatusHandler status_handler;
+    bridge::Bridge::InputHandler input_handler;
 
     void log(const std::string& message) {
         LogHandler handler;
@@ -157,6 +158,10 @@ struct BleSession::Impl {
         bridge.on_log([this](const std::string& m) { log(m); });
         bridge.set_trace(options.trace);
         bridge.set_directinput_vertical_axes(!options.raw_y);
+        {
+            std::lock_guard lock(mutex);
+            bridge.on_input(input_handler);
+        }
 
         // Headphones: the host's PCM (one 192-byte packet per ms) -> FIFO -> software volume ->
         // Opus -> ...2b06, while the host plays on them (the bridge sends the headset sequence).
@@ -423,6 +428,11 @@ BleSession::~BleSession() = default;
 void BleSession::on_log(LogHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->log_handler = std::move(handler);
+}
+
+void BleSession::on_input(bridge::Bridge::InputHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->input_handler = std::move(handler);
 }
 
 void BleSession::set_keep_headset_ready(bool keep) { impl_->keep_headset_ready = keep; }

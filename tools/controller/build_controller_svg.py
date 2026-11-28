@@ -365,8 +365,8 @@ def emblem_letters(k: int):
     box = font.getbbox("2")
     draw.text((600 * k - box[0], 25 * k - box[1]), "2", fill=black, font=font,
               stroke_width=int(height * 0.055), stroke_fill=black)
-    letters("PRO", 600, UBUNTU_MEDIUM, 330, 0.9)
-    letters("CONTROLLER", 720, UBUNTU_BOLD, 990, 0.04, bold=3)
+    letters("PRO", 560, UBUNTU_BOLD, 500, 0.45, bold=3)  # readable at the window's size
+    letters("CONTROLLER", 752, UBUNTU_BOLD, 990, 0.04, bold=3)
     return image
 
 

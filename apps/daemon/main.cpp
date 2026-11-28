@@ -146,6 +146,7 @@ struct View {
     std::optional<std::uint8_t> headset_state;
     std::uint64_t address = 0;  // Bluetooth
     double interval_ms = 0, report_hz = 0;  // Bluetooth link
+    std::optional<proto::StickCalibration> left_stick, right_stick;
 };
 
 View current_view() {
@@ -159,6 +160,8 @@ View current_view() {
         v.power = u.power;
         v.battery_mv = u.battery_mv;
         v.headset_state = u.headset_state;
+        v.left_stick = u.left_stick;
+        v.right_stick = u.right_stick;
     } else if (b.state == BleSessionStatus::State::Connected && (b.usb || u.plugged)) {
         v.link = View::Link::Usb;  // the cable is in, the USB start-up not done yet
         v.power = b.bridge.power;
@@ -174,6 +177,8 @@ View current_view() {
         v.address = b.address;
         v.interval_ms = b.connection_interval_ms;
         v.report_hz = b.report_hz;
+        v.left_stick = b.bridge.left_stick;
+        v.right_stick = b.bridge.right_stick;
     } else if (u.plugged) {
         v.link = View::Link::Usb;  // plugged, its reports not flowing yet
     }
@@ -419,6 +424,15 @@ ipc::Message status_reply() {
                                                                                  : "headphones");
     }
     flag("audio_switched", app.audio.switched());
+    // The sticks' calibration: x neutral, max, min, then y (ranges relative to neutral).
+    for (const auto& [key, stick] : {std::pair{"stick_l", v.left_stick}, std::pair{"stick_r", v.right_stick}}) {
+        if (stick) {
+            char text[64];
+            std::snprintf(text, sizeof(text), "%u,%u,%u,%u,%u,%u", stick->x.neutral, stick->x.max, stick->x.min,
+                          stick->y.neutral, stick->y.max, stick->y.min);
+            m.emplace_back(key, text);
+        }
+    }
     if (v.link == View::Link::Bluetooth) {
         m.emplace_back("address", pad2link::session_win::format_address(v.address));
         flag("attached", v.attached);
@@ -433,8 +447,42 @@ ipc::Message status_reply() {
     return m;
 }
 
+// Input states for the clients that watch (the UI's test page): one every 8 ms at most, the
+// latest wins. On the transport threads (Bluetooth bridge, USB HID reader).
+std::atomic<long long> last_input_ms{0};
+
+void publish_input(const char* link, const pad2link::transport::InputReport& report) {
+    if (report.headset || !app.ipc.has_watchers()) {
+        return;
+    }
+    const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(report.received.time_since_epoch()).count();
+    auto last = last_input_ms.load();
+    if (ms - last < 8 || !last_input_ms.compare_exchange_strong(last, ms)) {
+        return;
+    }
+    const auto state = proto::parse_usb_report(report.bytes);
+    if (!state) {
+        return;
+    }
+    char id[4], buttons[12];
+    std::snprintf(id, sizeof(id), "%02X", state->report_id);
+    std::snprintf(buttons, sizeof(buttons), "%06X", state->buttons);
+    app.ipc.publish({{"event", "input"},
+                     {"link", link},
+                     {"report", id},
+                     {"buttons", buttons},
+                     {"lx", std::to_string(state->left.x)},
+                     {"ly", std::to_string(state->left.y)},
+                     {"rx", std::to_string(state->right.x)},
+                     {"ry", std::to_string(state->right.y)},
+                     {"t", std::to_string(ms)}});
+}
+
 ipc::Message answer(const ipc::Message& request) {
     const auto command = ipc::get(request, "command").value_or("");
+    if (command == "watch") {
+        return {{"ok", "1"}};  // the pipe pushes publish_input() to this client from now on
+    }
     if (command == "status") {
         return status_reply();
     }
@@ -656,6 +704,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     options.keep_headset_ready = app.settings.keep_headset_ready;
     app.session = std::make_unique<BleSession>(options);
     app.session->on_log([](const std::string& line) { app.log.write(line); });
+    app.session->on_input([](const pad2link::transport::InputReport& r) { publish_input("bluetooth", r); });
     app.session->on_status([](const BleSessionStatus& s) {
         {
             std::lock_guard lock(app.mutex);
@@ -672,6 +721,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // after Steam.
     app.usb_session = std::make_unique<UsbSession>();
     app.usb_session->on_log([](const std::string& line) { app.log.write(line); });
+    app.usb_session->on_input([](const pad2link::transport::InputReport& r) { publish_input("usb", r); });
     app.usb_session->on_status([](const UsbSessionStatus& s) {
         {
             std::lock_guard lock(app.mutex);

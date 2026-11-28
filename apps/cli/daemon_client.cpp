@@ -1,26 +1,89 @@
-// pad2link-cli daemon status|settings|set NAME 0|1: the running daemon's status and settings,
-// over its pipe (src/ipc), the way the UI reads and changes them.
+// pad2link-cli daemon status|settings|set NAME 0|1|watch: the running daemon's status and
+// settings, over its pipe (src/ipc), the way the UI reads and changes them; watch prints the
+// input states it pushes (the UI's test page).
 #include "daemon_client.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "pad2link/ipc/pipe_win.hpp"
+#include "pad2link/protocol/report.hpp"
+#include "stop.hpp"
 
 namespace pad2link::cli {
+
+namespace {
+
+// Once a second: the events received and the latest state, until Enter or `seconds`.
+int watch(double seconds) {
+    install_stop_requests();
+    std::mutex mutex;
+    ipc::Message latest;
+    std::atomic<int> count{0};
+    ipc::Watcher watcher;
+    watcher.start([&](const ipc::Message& event) {
+        std::lock_guard lock(mutex);
+        latest = event;
+        ++count;
+    });
+    std::printf("Watching     %s\n", seconds > 0 ? "(Enter to stop)" : "until Enter");
+    const auto start = std::chrono::steady_clock::now();
+    auto next = start + std::chrono::seconds(1);
+    while (!stop_requested() && (seconds <= 0 || std::chrono::steady_clock::now() - start < std::chrono::duration<double>(seconds))) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        if (std::chrono::steady_clock::now() < next) {
+            continue;
+        }
+        next += std::chrono::seconds(1);
+        ipc::Message event;
+        {
+            std::lock_guard lock(mutex);
+            event = latest;
+        }
+        const int n = count.exchange(0);
+        if (!watcher.connected()) {
+            std::printf("  daemon not reachable\n");
+            continue;
+        }
+        const auto value = [&](const char* key) { return ipc::get(event, key).value_or("-"); };
+        const auto buttons = static_cast<std::uint32_t>(std::strtoul(value("buttons").c_str(), nullptr, 16));
+        std::string names;
+        for (std::uint32_t bit = 1; bit <= protocol::button::kC; bit <<= 1) {
+            if ((buttons & bit) != 0) {
+                names += std::string(" ") + protocol::button_name(bit);
+            }
+        }
+        std::printf("  %3d/s  %-9s report %s  L (%4s, %4s)  R (%4s, %4s) %s\n", n, value("link").c_str(), value("report").c_str(),
+                    value("lx").c_str(), value("ly").c_str(), value("rx").c_str(), value("ry").c_str(), names.c_str());
+    }
+    watcher.stop();
+    return 0;
+}
+
+}  // namespace
 
 int cmd_daemon(int argc, char** argv) {
     const auto usage = [] {
         std::fprintf(stderr, "Usage: pad2link-cli daemon status\n"
                              "       pad2link-cli daemon settings\n"
-                             "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n");
+                             "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n"
+                             "       pad2link-cli daemon watch [--seconds N]   (the input states it pushes)\n");
         return 2;
     };
     if (argc < 3) {
         return usage();
     }
     const std::string_view what = argv[2];
+    if (what == "watch") {
+        const bool timed = argc == 5 && std::string_view(argv[3]) == "--seconds";
+        return argc == 3 || timed ? watch(timed ? std::strtod(argv[4], nullptr) : 0) : usage();
+    }
     ipc::Message request;
     if ((what == "status" || what == "settings") && argc == 3) {
         request = {{"command", std::string(what)}};

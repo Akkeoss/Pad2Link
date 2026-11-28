@@ -6,6 +6,8 @@
 // clang-format on
 
 #include <array>
+#include <atomic>
+#include <mutex>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -18,6 +20,7 @@ constexpr DWORD kInstances = 4;      // clients at the same time (the UI, a CLI.
 constexpr DWORD kBufferSize = 4096;  // per direction, in the pipe
 constexpr std::size_t kMaxMessage = 64 * 1024;
 constexpr DWORD kWriteTimeoutMs = 1000;
+constexpr DWORD kPublishTimeoutMs = 50;  // a watcher slower than this is dropped
 
 std::string system_error(const char* what, DWORD code) {
     return std::string(what) + " (error " + std::to_string(code) + ")";
@@ -102,6 +105,7 @@ struct PipeServer::Impl {
         bool pending = false;  // an operation on `overlapped` is under way (or completed, not read)
         std::array<char, 1024> buffer{};
         Decoder decoder;
+        bool watching = false;  // subscribed with command=watch: gets what publish() sends
     };
 
     Handler handler;
@@ -110,9 +114,18 @@ struct PipeServer::Impl {
     std::array<Instance, kInstances> instances;
     std::thread thread;
 
+    std::mutex publish_mutex;  // published, publish_event's lifetime
+    HANDLE publish_event = nullptr;
+    std::optional<std::string> published;  // the latest message, not sent yet
+    std::atomic<int> watchers{0};
+
     void connect(Instance& i) {
         i.connecting = true;
         i.decoder = Decoder{};
+        if (i.watching) {
+            i.watching = false;
+            --watchers;
+        }
         ResetEvent(i.overlapped.hEvent);
         if (ConnectNamedPipe(i.pipe, &i.overlapped)) {
             i.pending = true;  // completed at once: the event is set
@@ -141,6 +154,36 @@ struct PipeServer::Impl {
         connect(i);
     }
 
+    // Drops a client whose read is pending (a watcher too slow, or gone).
+    void drop(Instance& i) {
+        if (i.pending) {
+            DWORD bytes = 0;
+            CancelIoEx(i.pipe, &i.overlapped);
+            GetOverlappedResult(i.pipe, &i.overlapped, &bytes, TRUE);
+            i.pending = false;
+        }
+        reconnect(i);
+    }
+
+    // The latest published message to every watcher (reads stay pending meanwhile: a duplex
+    // overlapped pipe takes a write alongside).
+    void send_published() {
+        std::optional<std::string> text;
+        {
+            std::lock_guard lock(publish_mutex);
+            text.swap(published);
+            ResetEvent(publish_event);
+        }
+        if (!text) {
+            return;
+        }
+        for (auto& i : instances) {
+            if (i.watching && !i.connecting && !write_all(i.pipe, write_event, *text, kPublishTimeoutMs)) {
+                drop(i);
+            }
+        }
+    }
+
     void read(Instance& i) {
         ResetEvent(i.overlapped.hEvent);
         if (!ReadFile(i.pipe, i.buffer.data(), static_cast<DWORD>(i.buffer.size()), nullptr, &i.overlapped) &&
@@ -166,9 +209,14 @@ struct PipeServer::Impl {
         }
         i.decoder.feed(std::string_view(i.buffer.data(), bytes));
         while (const auto message = i.decoder.next()) {
-            if (!write_all(i.pipe, write_event, encode(handler(*message)), kWriteTimeoutMs)) {
+            const auto reply = handler(*message);
+            if (!write_all(i.pipe, write_event, encode(reply), kWriteTimeoutMs)) {
                 reconnect(i);
                 return;
+            }
+            if (!i.watching && get(*message, "command") == "watch" && get(reply, "ok") == "1") {
+                i.watching = true;
+                ++watchers;
             }
         }
         if (i.decoder.buffered() > kMaxMessage) {
@@ -179,17 +227,22 @@ struct PipeServer::Impl {
     }
 
     void run() {
-        std::array<HANDLE, kInstances + 1> events{};
+        std::array<HANDLE, kInstances + 2> events{};
         events[0] = stop_event;
+        events[1] = publish_event;
         for (DWORD n = 0; n < kInstances; ++n) {
-            events[n + 1] = instances[n].overlapped.hEvent;
+            events[n + 2] = instances[n].overlapped.hEvent;
         }
         for (;;) {
             const DWORD result = WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE);
             if (result == WAIT_OBJECT_0 || result >= WAIT_OBJECT_0 + events.size()) {
                 return;  // stopping (or the wait failed)
             }
-            on_event(instances[result - WAIT_OBJECT_0 - 1]);
+            if (result == WAIT_OBJECT_0 + 1) {
+                send_published();
+                continue;
+            }
+            on_event(instances[result - WAIT_OBJECT_0 - 2]);
         }
     }
 
@@ -209,6 +262,16 @@ struct PipeServer::Impl {
                 i.overlapped.hEvent = nullptr;
             }
             i.pending = false;
+            i.watching = false;
+        }
+        watchers = 0;
+        {
+            std::lock_guard lock(publish_mutex);
+            if (publish_event != nullptr) {
+                CloseHandle(publish_event);
+                publish_event = nullptr;
+            }
+            published.reset();
         }
         for (HANDLE* event : {&stop_event, &write_event}) {
             if (*event != nullptr) {
@@ -236,6 +299,10 @@ bool PipeServer::start(Handler handler, std::string& error) {
     d.handler = std::move(handler);
     d.stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     d.write_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    {
+        std::lock_guard lock(d.publish_mutex);
+        d.publish_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    }
     const auto name = current_pipe_name();
     for (DWORD n = 0; n < kInstances; ++n) {
         auto& i = d.instances[n];
@@ -245,7 +312,7 @@ bool PipeServer::start(Handler handler, std::string& error) {
                                   PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, kInstances,
                                   kBufferSize, kBufferSize, 0, &security.attributes);
         if (i.pipe == INVALID_HANDLE_VALUE || d.stop_event == nullptr || d.write_event == nullptr ||
-            i.overlapped.hEvent == nullptr) {
+            d.publish_event == nullptr || i.overlapped.hEvent == nullptr) {
             const DWORD code = GetLastError();
             error = code == ERROR_ACCESS_DENIED ? "the pipe exists already (another daemon?)"
                                                 : system_error("cannot create the pipe", code);
@@ -268,9 +335,26 @@ void PipeServer::stop() {
     d.close_all();
 }
 
-std::optional<Message> request(const Message& message, std::string& error, unsigned timeout_ms) {
+void PipeServer::publish(const Message& message) {
+    auto& d = *impl_;
+    if (d.watchers.load() == 0) {
+        return;
+    }
+    auto text = encode(message);
+    std::lock_guard lock(d.publish_mutex);
+    if (d.publish_event != nullptr) {
+        d.published = std::move(text);
+        SetEvent(d.publish_event);
+    }
+}
+
+bool PipeServer::has_watchers() const { return impl_->watchers.load() > 0; }
+
+namespace {
+
+// Opens the daemon's pipe, waiting for a free instance until `deadline` (GetTickCount64).
+HANDLE open_pipe(ULONGLONG deadline, std::string& error) {
     const auto name = current_pipe_name();
-    const auto deadline = GetTickCount64() + timeout_ms;
     HANDLE pipe = INVALID_HANDLE_VALUE;
     for (;;) {
         // Identification only: the daemon may check who asks, not act as the caller.
@@ -283,13 +367,24 @@ std::optional<Message> request(const Message& message, std::string& error, unsig
         const auto now = GetTickCount64();
         if (code == ERROR_FILE_NOT_FOUND) {
             error = "the daemon is not running";
-            return std::nullopt;
+            return INVALID_HANDLE_VALUE;
         }
         if (code != ERROR_PIPE_BUSY || now >= deadline) {
             error = code == ERROR_PIPE_BUSY ? "the daemon is busy" : system_error("cannot open the daemon's pipe", code);
-            return std::nullopt;
+            return INVALID_HANDLE_VALUE;
         }
         WaitNamedPipeW(name.c_str(), static_cast<DWORD>(deadline - now));
+    }
+    return pipe;
+}
+
+}  // namespace
+
+std::optional<Message> request(const Message& message, std::string& error, unsigned timeout_ms) {
+    const auto deadline = GetTickCount64() + timeout_ms;
+    HANDLE pipe = open_pipe(deadline, error);
+    if (pipe == INVALID_HANDLE_VALUE) {
+        return std::nullopt;
     }
     HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     const auto remaining = [&] {
@@ -327,5 +422,95 @@ std::optional<Message> request(const Message& message, std::string& error, unsig
     CloseHandle(pipe);
     return reply;
 }
+
+struct Watcher::Impl {
+    Handler handler;
+    HANDLE stop_event = nullptr;
+    std::atomic<bool> connected{false};
+    std::thread thread;
+
+    // One subscription, until the daemon goes or stop(). False when stopping.
+    bool watch_once() {
+        std::string error;
+        HANDLE pipe = open_pipe(GetTickCount64() + 2000, error);
+        if (pipe == INVALID_HANDLE_VALUE) {
+            return WaitForSingleObject(stop_event, 1000) != WAIT_OBJECT_0;  // the daemon may start later
+        }
+        HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        bool keep_going = true;
+        if (event != nullptr && write_all(pipe, event, encode({{"command", "watch"}}), 2000)) {
+            Decoder decoder;
+            std::array<char, 4096> buffer{};
+            for (;;) {
+                OVERLAPPED overlapped{};
+                overlapped.hEvent = event;
+                ResetEvent(event);
+                if (!ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, &overlapped) &&
+                    GetLastError() != ERROR_IO_PENDING) {
+                    break;  // the daemon went away
+                }
+                const HANDLE waits[] = {stop_event, event};
+                const DWORD result = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+                DWORD bytes = 0;
+                if (result != WAIT_OBJECT_0 + 1) {
+                    CancelIoEx(pipe, &overlapped);
+                    GetOverlappedResult(pipe, &overlapped, &bytes, TRUE);
+                    keep_going = false;
+                    break;
+                }
+                if (!GetOverlappedResult(pipe, &overlapped, &bytes, FALSE)) {
+                    break;
+                }
+                decoder.feed(std::string_view(buffer.data(), bytes));
+                while (const auto message = decoder.next()) {
+                    if (get(*message, "event")) {
+                        handler(*message);
+                    } else {
+                        connected = get(*message, "ok") == "1";  // the reply to command=watch
+                    }
+                }
+                if (decoder.buffered() > kMaxMessage) {
+                    break;
+                }
+            }
+        }
+        connected = false;
+        if (event != nullptr) {
+            CloseHandle(event);
+        }
+        CloseHandle(pipe);
+        return keep_going && WaitForSingleObject(stop_event, 500) != WAIT_OBJECT_0;
+    }
+};
+
+Watcher::Watcher() : impl_(std::make_unique<Impl>()) {}
+
+Watcher::~Watcher() { stop(); }
+
+void Watcher::start(Handler handler) {
+    auto& d = *impl_;
+    if (d.thread.joinable()) {
+        return;
+    }
+    d.handler = std::move(handler);
+    d.stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    d.thread = std::thread([&d] {
+        while (d.watch_once()) {
+        }
+    });
+}
+
+void Watcher::stop() {
+    auto& d = *impl_;
+    if (!d.thread.joinable()) {
+        return;
+    }
+    SetEvent(d.stop_event);
+    d.thread.join();
+    CloseHandle(d.stop_event);
+    d.stop_event = nullptr;
+}
+
+bool Watcher::connected() const { return impl_->connected.load(); }
 
 }  // namespace pad2link::ipc

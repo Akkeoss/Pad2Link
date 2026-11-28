@@ -61,6 +61,8 @@ public:
     BleSession& operator=(const BleSession&) = delete;
 
     void on_log(LogHandler handler);
+    // Every input report of the connected controller (see Bridge::on_input). Set before run().
+    void on_input(bridge::Bridge::InputHandler handler);
     // On every state change and every 2 s while connected, on run()'s thread.
     void on_status(StatusHandler handler);
 

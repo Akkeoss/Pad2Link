@@ -133,7 +133,12 @@ struct Bridge::Impl {
         }
     }
 
+    InputHandler input_handler;  // set before start()
+
     void on_input(const transport::InputReport& report) {
+        if (input_handler) {
+            input_handler(report);
+        }
         read_power(report);
         std::array<std::uint8_t, kUsbReportSize> usb{};  // HID reports are exactly 64 bytes
         std::copy_n(report.bytes.begin(), std::min(report.bytes.size(), usb.size()), usb.begin());
@@ -238,6 +243,26 @@ struct Bridge::Impl {
         std::snprintf(text, sizeof(text), "cache: %zu/%zu flash blocks, firmware info %s", flash_cache.size(),
                       std::size(kPrefetchedBlocks), firmware_info ? "yes" : "no");
         log(text);
+        std::lock_guard lock(stats_mutex);
+        counters.left_stick = cached_stick(proto::flash::kUserLeftStick, proto::flash::kFactoryLeftStick);
+        counters.right_stick = cached_stick(proto::flash::kUserRightStick, proto::flash::kFactoryRightStick);
+    }
+
+    // A stick's calibration from the cached blocks: the user's when it has one, the factory's otherwise.
+    std::optional<proto::StickCalibration> cached_stick(std::uint32_t user, std::uint32_t factory) const {
+        const auto block = [&](std::uint32_t address) -> std::optional<proto::ByteSpan> {
+            const auto it = flash_cache.find(address);
+            return it == flash_cache.end() ? std::nullopt : proto::parse_flash_block_response(it->second);
+        };
+        if (const auto b = block(user)) {
+            if (const auto c = proto::parse_user_stick_block(*b)) {
+                return c;
+            }
+        }
+        if (const auto b = block(factory)) {
+            return proto::parse_factory_stick_block(*b);
+        }
+        return std::nullopt;
     }
 
     // The console's headset sequence (or 18/04 00), on the command thread. The answers stay here.
@@ -521,6 +546,8 @@ void Bridge::set_usb_audio(bool usb) {
     }
     impl_->wake.notify_all();
 }
+
+void Bridge::on_input(InputHandler handler) { impl_->input_handler = std::move(handler); }
 
 void Bridge::on_microphone(MicrophoneHandler handler) {
     std::lock_guard lock(impl_->stats_mutex);

@@ -67,7 +67,7 @@ int usage() {
         "  pad2link-cli info --usb|--ble [--show-serial] [--raw-pairing] [--scan N] [--any-host]\n"
         "  pad2link-cli bridge --ble [--scan N] [--seconds N] [--report 05|09] [--align-others] [--raw-y] [--trace] [--no-attach]\n"
         "  pad2link-cli watch --usb [--seconds N]\n"
-        "  pad2link-cli daemon status|settings|set NAME 0|1   (the running daemon, over its pipe)\n"
+        "  pad2link-cli daemon status|settings|set NAME 0|1|watch   (the running daemon, over its pipe)\n"
 #endif
         "\n"
         "Hex bytes may be separated by spaces, ':' or nothing (\"0c 91 01\" or \"0c9101\").\n");

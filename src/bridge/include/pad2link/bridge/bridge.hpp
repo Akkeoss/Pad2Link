@@ -41,6 +41,7 @@
 #include <string>
 
 #include "pad2link/protocol/headset_audio.hpp"
+#include "pad2link/protocol/calibration.hpp"
 #include "pad2link/transport/transport.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
 
@@ -58,6 +59,9 @@ public:
     using HeadsetHandler = std::function<void(bool stream)>;
     // One 100-byte Opus packet (48 kHz mono, 20 ms), on the transport's thread.
     using MicrophoneHandler = std::function<void(const protocol::MicPacket&)>;
+    // Every input report as the controller sends it (USB framing, before the vertical axes are
+    // rewritten for DirectInput), on the transport's thread: keep it short.
+    using InputHandler = std::function<void(const transport::InputReport&)>;
 
     Bridge(transport::Transport& controller, usb_emu::Switch2Device& device);
     ~Bridge();
@@ -80,6 +84,8 @@ public:
     // it is not sent, and 18/04 01 is sent again if it was.
     void set_usb_audio(bool usb);
     void on_microphone(MicrophoneHandler handler);
+    // Set before start().
+    void on_input(InputHandler handler);
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);
     // Vertical axes of report 0x09 in DirectInput's convention (on by default).
@@ -103,6 +109,9 @@ public:
         std::optional<std::uint8_t> headset_state;  // report 0x09: 0 none, 0x05/0x0D headphones, 0x07/0x0F + mic
         std::uint8_t report_id = 0;
         bool vertical_axes_corrected = false;  // report 0x09 currently rewritten for DirectInput
+        // From the flash blocks read at start (user calibration first, factory otherwise).
+        std::optional<protocol::StickCalibration> left_stick;
+        std::optional<protocol::StickCalibration> right_stick;
     };
     [[nodiscard]] Stats stats() const;
 

@@ -16,7 +16,9 @@
 #include <optional>
 #include <string>
 
+#include "pad2link/protocol/calibration.hpp"
 #include "pad2link/protocol/report.hpp"
+#include "pad2link/transport/transport.hpp"
 
 namespace pad2link::session_win {
 
@@ -27,12 +29,17 @@ struct UsbSessionStatus {
     std::optional<protocol::PowerInfo> power;  // report 0x09
     std::optional<std::uint16_t> battery_mv;   // report 0x05
     std::optional<std::uint8_t> headset_state;  // report 0x09
+    // Read during the start-up (not when Steam holds the command interface).
+    std::optional<protocol::StickCalibration> left_stick;
+    std::optional<protocol::StickCalibration> right_stick;
 };
 
 class UsbSession {
 public:
     using LogHandler = std::function<void(const std::string&)>;
     using StatusHandler = std::function<void(const UsbSessionStatus&)>;
+    // Every input report (USB framing), on the HID reader's thread: keep it short.
+    using InputHandler = std::function<void(const transport::InputReport&)>;
 
     UsbSession();
     ~UsbSession();
@@ -42,6 +49,8 @@ public:
     void on_log(LogHandler handler);
     // On every change (plugged, ready, battery, jack), on run()'s thread.
     void on_status(StatusHandler handler);
+    // Set before run().
+    void on_input(InputHandler handler);
 
     // Blocks until `stopping()` is true (polled every 250 ms).
     void run(const std::function<bool()>& stopping);
