@@ -30,15 +30,18 @@ bool register_uninstall(const fs::path& dir, std::string& error);
 void set_autostart(const fs::path& dir, bool on);
 // The daemon (its icon by the clock), then the window when `window`.
 bool launch_pad2link(const fs::path& dir, bool window);
+// Pad2Link's window, once its daemon runs; to the front.
+void open_window(const fs::path& dir);
 
 [[nodiscard]] bool usbip_installed();
 [[nodiscard]] bool usbip_embedded();
-// Its own installer, with its wizard and elevation prompt; true once it has closed with success
-// (then recorded: Pad2Link installed it).
+// Its own installer, silent but for Windows' elevation prompt, with the least Pad2Link needs; true
+// once it has closed with success (then recorded: Pad2Link installed it). Windows should restart
+// afterwards (its author asks for it after every installation).
 bool run_usbip_installer(std::string& error);
 // usbip-win2 was installed by this setup (recorded with Pad2Link's entry in the installed apps).
 [[nodiscard]] bool usbip_installed_by_pad2link();
-// Its own uninstaller, with its confirmation and elevation prompt.
+// Its own uninstaller, silent but for Windows' elevation prompt; true once its files are gone.
 bool run_usbip_uninstaller(std::string& error);
 
 // Fast link entries Pad2Link wrote (readable without administrator rights).

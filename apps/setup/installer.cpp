@@ -250,36 +250,46 @@ void set_autostart(const fs::path& dir, bool on) {
     RegCloseKey(key);
 }
 
+namespace {
+
+bool start_program(const fs::path& dir, const wchar_t* name) {
+    const fs::path program = dir / name;
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    std::wstring command = quoted(program);
+    if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &startup,
+                        &process)) {
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+}
+
+}  // namespace
+
 bool launch_pad2link(const fs::path& dir, bool window) {
-    const auto start = [&dir](const fs::path& program) {
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION process{};
-        std::wstring command = quoted(program);
-        if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &startup,
-                            &process)) {
-            return false;
-        }
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
-        return true;
-    };
-    if (!start(dir / L"pad2link-daemon.exe")) {
+    if (!start_program(dir, L"pad2link-daemon.exe")) {
         return false;
     }
     if (window) {
-        // Once the daemon holds its single-instance mutex (it then answers the window soon after).
-        for (int i = 0; i < 50; ++i) {
-            if (HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\Pad2Link.Daemon")) {
-                CloseHandle(running);
-                break;
-            }
-            Sleep(100);
-        }
-        AllowSetForegroundWindow(ASFW_ANY);
-        start(dir / L"pad2link-ui.exe");  // the daemon runs: its icon opens the window otherwise
+        open_window(dir);
     }
     return true;
+}
+
+void open_window(const fs::path& dir) {
+    // Once the daemon holds its single-instance mutex (it then answers the window soon after).
+    for (int i = 0; i < 50; ++i) {
+        if (HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\Pad2Link.Daemon")) {
+            CloseHandle(running);
+            break;
+        }
+        Sleep(100);
+    }
+    AllowSetForegroundWindow(ASFW_ANY);
+    start_program(dir, L"pad2link-ui.exe");  // a second one only brings the open window to the front
 }
 
 fs::path usbip_dir() {
@@ -309,15 +319,41 @@ bool run_usbip_uninstaller(std::string& error) {
         error = "usbip-win2's uninstaller not found";
         return false;
     }
-    const auto code = run_and_wait(L"open", uninstaller, L"");
+    const auto code = run_and_wait(L"open", uninstaller, L"/SILENT /SUPPRESSMSGBOXES /NORESTART");
     if (!code) {
         error = GetLastError() == ERROR_CANCELLED ? "cancelled" : "usbip-win2's uninstaller did not start";
         return false;
+    }
+    // Inno Setup's uninstaller goes on from a copy of itself in %TEMP%: until its files are gone.
+    for (int i = 0; i < 600 && usbip_installed(); ++i) {
+        Sleep(100);
     }
     return !usbip_installed();
 }
 
 bool usbip_embedded() { return resource(kUsbipInstaller).has_value(); }
+
+namespace {
+
+// usbip.exe uses the Visual C++ runtime's DLLs: there, and recent enough for usbip-win2 0.9.8.1
+// (built with Visual Studio 2026, runtime 14.50)?
+bool vc_runtime_ready() {
+    for (const DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
+        const auto value = [view](const wchar_t* name) {
+            DWORD out = 0, size = sizeof(out);
+            return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", name,
+                                RRF_RT_REG_DWORD | view, nullptr, &out, &size) == ERROR_SUCCESS
+                       ? out
+                       : 0;
+        };
+        if (value(L"Installed") == 1 && (value(L"Major") > 14 || (value(L"Major") == 14 && value(L"Minor") >= 50))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
 
 bool run_usbip_installer(std::string& error) {
     const auto data = resource(kUsbipInstaller);
@@ -332,7 +368,12 @@ bool run_usbip_installer(std::string& error) {
         error = "cannot write usbip-win2's installer";
         return false;
     }
-    const auto code = run_and_wait(L"open", file, L"");
+    // Silent, only Windows' elevation prompt and its progress; the least Pad2Link needs: usbip.exe
+    // and the drivers (its fixed components, not its window, SDK or debug files), no Start menu
+    // folder, the Visual C++ runtime only when missing or too old, no restart (asked at the end).
+    std::wstring parameters = L"/SILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOICONS /COMPONENTS=\"main,client\" ";
+    parameters += vc_runtime_ready() ? L"/MERGETASKS=\"!vcredist\"" : L"/MERGETASKS=\"vcredist\"";
+    const auto code = run_and_wait(L"open", file, parameters);
     std::error_code ec;
     fs::remove(file, ec);
     if (!code) {

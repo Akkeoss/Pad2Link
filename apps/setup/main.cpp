@@ -170,7 +170,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             std::string error;
             work.set(0, StepState::Active);
-            const bool window = st::window_open();
             st::stop_pad2link();
             if (!st::extract_payload(dir, error)) {
                 work.set(0, StepState::Failed);
@@ -191,11 +190,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 work.set(2, StepState::Done);
             } else if (st::usbip_embedded() && st::run_usbip_installer(error)) {
                 work.set(2, StepState::Done);
+                std::lock_guard lock(work.mutex);
+                work.note = t.restart_usbip;
             } else {
                 work.set(2, StepState::Skipped, t.step_usbip_missing);
             }
             work.set(3, StepState::Active);
-            if (!st::launch_pad2link(dir, window)) {
+            if (!st::launch_pad2link(dir, false)) {  // the window when the setup closes: not over its note
                 work.set(3, StepState::Failed);
                 work.finish(false, "Pad2Link did not start");
                 return;
@@ -481,6 +482,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         ImGui::PopFont();
         if (finished && (!succeeded || !note.empty() || uninstalling)) {
             ImGui::SetCursorScreenPos(ImVec2(bar_at.x, y + 4 * s));
+            ImGui::BeginGroup();  // every line from the steps' left edge, not the window's
             ImGui::PushTextWrapPos(width - 48 * s);
             if (!succeeded) {
                 ImGui::TextColored(ImVec4(0.88f, 0.42f, 0.37f, 1.0f), "%s%s", t.failed, error.c_str());
@@ -491,6 +493,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 ui::help_text(note.c_str());
             }
             ImGui::PopTextWrapPos();
+            ImGui::EndGroup();
         }
 
         footer_line(s);
@@ -504,6 +507,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 
     if (worker.joinable()) {
         worker.join();
+    }
+    if (!uninstalling && !updating && work.finished && work.succeeded) {
+        st::open_window(dir);  // installed: Pad2Link's window, where the setup was
     }
     if (uninstalling) {
         // The temporary copy that did the uninstallation deletes itself once closed.
