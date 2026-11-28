@@ -17,10 +17,11 @@ struct WindowOptions {
     float width = 800, height = 600;          // the client area at 100 %
     float min_width = 0, min_height = 0;      // 0: a fixed size
     bool centred = false;                     // on the monitor under the cursor
+    float zoom = 1.0f;                        // everything this much larger than the monitor's scale
 };
 
 struct Frame {
-    float scale = 1.0f;  // the monitor's scale
+    float scale = 1.0f;  // the monitor's scale times the zoom: multiply every size by it
     ImFont* body = nullptr;
     ImFont* title = nullptr;  // bold
 };

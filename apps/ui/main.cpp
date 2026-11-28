@@ -85,6 +85,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     options.height = 781;
     options.min_width = 820;
     options.min_height = 600;
+    options.zoom = 1.15f;  // text that reads well at 100 % on a large screen
     const int code = pad2link::ui_host::run(instance, show, options, [&](const pad2link::ui_host::Frame& frame) {
         if (!drawing && !error.empty()) {
             MessageBoxA(pad2link::ui_host::window(), error.c_str(), "Pad2Link", MB_OK | MB_ICONERROR);

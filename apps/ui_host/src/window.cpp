@@ -6,6 +6,7 @@
 #include <dwmapi.h>
 // clang-format on
 
+#include <algorithm>
 #include <string>
 
 #include "imgui_impl_dx11.h"
@@ -24,7 +25,8 @@ IDXGISwapChain* g_swap_chain = nullptr;
 ID3D11RenderTargetView* g_target = nullptr;
 UINT g_resize_width = 0, g_resize_height = 0;
 bool g_occluded = false;
-float g_scale = 1.0f;
+float g_dpi = 1.0f;    // the monitor's scale
+float g_scale = 1.0f;  // with the zoom
 HWND g_window = nullptr;
 WindowOptions g_options;
 
@@ -121,7 +123,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             }
             return 0;
         case WM_DPICHANGED: {
-            g_scale = static_cast<float>(HIWORD(wparam)) / 96.0f;
+            g_dpi = static_cast<float>(HIWORD(wparam)) / 96.0f;
+            g_scale = g_dpi * g_options.zoom;
             if (ImGui::GetCurrentContext() != nullptr) {
                 apply_style(g_scale);
             }
@@ -154,7 +157,8 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
     POINT cursor{};
     GetCursorPos(&cursor);
     HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
-    g_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(monitor);
+    g_dpi = ImGui_ImplWin32_GetDpiScaleForMonitor(monitor);
+    g_scale = g_dpi * options.zoom;
 
     WNDCLASSEXW window_class{};
     window_class.cbSize = sizeof(window_class);
@@ -166,15 +170,16 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
     window_class.lpszClassName = options.class_name;
     RegisterClassExW(&window_class);
 
-    // The client area at the monitor's scale, the frame around it.
+    // The client area at the monitor's scale, the frame around it; no larger than the monitor.
     RECT rect{0, 0, static_cast<LONG>(options.width * g_scale), static_cast<LONG>(options.height * g_scale)};
-    AdjustWindowRectExForDpi(&rect, window_style(), FALSE, 0, static_cast<UINT>(g_scale * 96));
-    const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+    AdjustWindowRectExForDpi(&rect, window_style(), FALSE, 0, static_cast<UINT>(g_dpi * 96));
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(monitor, &info);
+    const int width = std::min<int>(rect.right - rect.left, info.rcWork.right - info.rcWork.left);
+    const int height = std::min<int>(rect.bottom - rect.top, info.rcWork.bottom - info.rcWork.top);
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
     if (options.centred) {
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        GetMonitorInfoW(monitor, &info);
         x = info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
         y = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - height) / 2;
     }

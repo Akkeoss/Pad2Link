@@ -105,7 +105,7 @@ void centred_text(const char* text, ImU32 colour) {
 
 // The bottom bar: a line above, a dim sentence on the left, the licence link and the version on the
 // right (the welcome screen), or buttons on the right.
-float footer_top(float s) { return ImGui::GetWindowHeight() - 46 * s; }
+float footer_top(float s) { return ImGui::GetWindowHeight() - 52 * s; }
 
 void footer_line(float s) {
     const ImVec2 origin = ImGui::GetWindowPos();
@@ -267,8 +267,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     pad2link::ui_host::WindowOptions options;
     options.class_name = L"Pad2Link.Setup";
     options.title = uninstalling ? t.title_uninstall : t.title_install;
-    options.width = 600;
-    options.height = 388;  // with the title bar, about the mock-up's 600 x 420
+    options.width = 660;
+    options.height = 440;
     options.centred = true;
     const int code = pad2link::ui_host::run(instance, show, options, [&](const pad2link::ui_host::Frame& frame) {
         const float s = frame.scale;
@@ -278,38 +278,40 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 
         if (screen == Screen::Welcome) {
             // The logo, the name, the sentence, the button, the start with Windows; centred.
-            const float logo = 76 * s;
-            const float top = (footer_top(s) - 262 * s) / 2;
+            const float logo = 88 * s;
+            const float top = (footer_top(s) - 300 * s) / 2;
             ui::draw_logo(list, ImVec2(origin.x + (width - logo) / 2, origin.y + top), logo);
-            ImGui::SetCursorPosY(top + logo + 12 * s);
-            ImGui::PushFont(frame.title, 28.0f);
+            ImGui::SetCursorPosY(top + logo + 14 * s);
+            ImGui::PushFont(frame.title, 32.0f);
             centred_text("Pad2Link", ui::kTextLit);
             ImGui::PopFont();
-            ImGui::PushFont(nullptr, 14.0f);
+            ImGui::PushFont(nullptr, 16.0f);
             centred_text(t.tagline, ui::kTextDim);
             ImGui::PopFont();
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 16 * s);
-            const ImVec2 button(260 * s, 44 * s);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 18 * s);
+            const ImVec2 button(300 * s, 48 * s);
             ImGui::SetCursorPosX((width - button.x) / 2);
             const bool same = installed && *installed == pad2link::kVersion;
-            ImGui::PushFont(frame.title, 16.0f);
+            ImGui::PushFont(frame.title, 18.0f);
             if (ui::accent_button(!installed ? t.install : same ? t.reinstall : t.update, button)) {
                 start_install();
             }
             ImGui::PopFont();
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8 * s);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10 * s);
+            ImGui::PushFont(nullptr, 17.0f);
             const float box = ImGui::GetFontSize() * 1.6f + ImGui::CalcTextSize(t.autostart).x;
             ImGui::SetCursorPosX((width - box) / 2);
             ui::check_box(t.autostart, &autostart);
+            ImGui::PopFont();
 
             footer_line(s);
-            ImGui::PushFont(nullptr, 12.5f);
+            ImGui::PushFont(nullptr, 14.0f);
             const char* right = pad2link::kVersion;
             const float right_width = ImGui::CalcTextSize(t.licence).x + ImGui::CalcTextSize(right).x + 14 * s;
             // One line centred in the bar, two from its top.
             const char* sentence = usbip_ready ? t.footer_ready : t.footer;
             const float wrap = width - right_width - 40 * s;
-            const float one_line = footer_top(s) + (46 * s - ImGui::GetTextLineHeight()) / 2;
+            const float one_line = footer_top(s) + (52 * s - ImGui::GetTextLineHeight()) / 2;
             ImGui::SetCursorPos(ImVec2(20 * s, ImGui::CalcTextSize(sentence).x + 20 * s <= wrap ? one_line : footer_top(s) + 6 * s));
             ImGui::PushTextWrapPos(wrap);
             ui::help_text(sentence);
@@ -330,7 +332,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(ui::kPanel));
             if (ImGui::BeginPopupModal("##licence", nullptr, ImGuiWindowFlags_NoDecoration)) {
                 ImGui::BeginChild("##text", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - 6 * s));
-                ImGui::PushFont(nullptr, 13.0f);
+                ImGui::PushFont(nullptr, 14.0f);
                 ImGui::TextWrapped("%s", licence.c_str());
                 ImGui::PopFont();
                 ImGui::EndChild();
@@ -344,10 +346,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
 
         if (screen == Screen::ConfirmUninstall) {
-            const float logo = 56 * s;
+            const float logo = 64 * s;
             ui::draw_logo(list, ImVec2(origin.x + 48 * s, origin.y + 36 * s), logo);
-            ImGui::SetCursorPos(ImVec2(48 * s + logo + 16 * s, 44 * s));
-            ImGui::PushFont(frame.title, 22.0f);
+            ImGui::SetCursorPos(ImVec2(48 * s + logo + 18 * s, 48 * s));
+            ImGui::PushFont(frame.title, 26.0f);
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s", t.uninstall_question);
             ImGui::PopFont();
             ImGui::SetCursorPos(ImVec2(48 * s, 36 * s + logo + 24 * s));
@@ -360,15 +362,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 ImGui::SetCursorPos(ImVec2(48 * s, ImGui::GetCursorPosY() + 10 * s));
                 ui::check_box(t.remove_usbip, &remove_usbip);
                 ImGui::SetCursorPos(ImVec2(48 * s + ImGui::GetFontSize() * 1.6f, ImGui::GetCursorPosY() + 2 * s));
-                ImGui::PushFont(nullptr, 13.0f);
+                ImGui::PushFont(nullptr, 14.5f);
                 ImGui::PushTextWrapPos(width - 48 * s);
                 ui::help_text(t.remove_usbip_note);
                 ImGui::PopTextWrapPos();
                 ImGui::PopFont();
             }
             footer_line(s);
-            const ImVec2 button(120 * s, 32 * s);
-            ImGui::SetCursorPos(ImVec2(width - 2 * button.x - 30 * s, footer_top(s) + 7 * s));
+            const ImVec2 button(130 * s, 36 * s);
+            ImGui::SetCursorPos(ImVec2(width - 2 * button.x - 30 * s, footer_top(s) + 8 * s));
             if (ui::accent_button(t.uninstall, button)) {
                 start_uninstall();
             }
@@ -397,14 +399,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             std::chrono::steady_clock::now() - finished_at > std::chrono::milliseconds(1200)) {
             return false;  // installed and started: the setup goes away
         }
-        const float logo = 48 * s;
-        ui::draw_logo(list, ImVec2(origin.x + 48 * s, origin.y + 30 * s), logo);
-        ImGui::SetCursorPos(ImVec2(48 * s + logo + 16 * s, 32 * s));
+        const float logo = 56 * s;
+        ui::draw_logo(list, ImVec2(origin.x + 48 * s, origin.y + 32 * s), logo);
+        ImGui::SetCursorPos(ImVec2(48 * s + logo + 18 * s, 34 * s));
         ImGui::BeginGroup();
-        ImGui::PushFont(frame.title, 20.0f);
+        ImGui::PushFont(frame.title, 24.0f);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s", uninstalling ? t.uninstalling : t.installing);
         ImGui::PopFont();
-        ImGui::PushFont(nullptr, 13.5f);
+        ImGui::PushFont(nullptr, 15.5f);
         ui::help_text(uninstalling ? "" : usbip_ready ? t.installing_sub_ready : t.installing_sub);
         ImGui::PopFont();
         ImGui::EndGroup();
@@ -417,27 +419,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                                                                                       : 0.0f;
         }
         const float fraction = steps.empty() ? 0 : done / static_cast<float>(steps.size());
-        const ImVec2 bar_at(origin.x + 48 * s, origin.y + 30 * s + logo + 24 * s);
+        const ImVec2 bar_at(origin.x + 48 * s, origin.y + 32 * s + logo + 26 * s);
         const float bar_width = width - 96 * s;
         list->AddRectFilled(bar_at, ImVec2(bar_at.x + bar_width, bar_at.y + 8 * s), ui::kTrack, 4 * s);
         list->AddRectFilled(bar_at, ImVec2(bar_at.x + bar_width * fraction, bar_at.y + 8 * s), ui::kLit, 4 * s);
         char percent[16];
         std::snprintf(percent, sizeof(percent), "%d %%", static_cast<int>(std::lround(fraction * 100)));
-        ImGui::PushFont(nullptr, 12.0f);
-        list->AddText(ImVec2(bar_at.x + bar_width - ImGui::CalcTextSize(percent).x, bar_at.y + 13 * s), ui::kTextDim, percent);
+        ImGui::PushFont(nullptr, 13.5f);
+        list->AddText(ImVec2(bar_at.x + bar_width - ImGui::CalcTextSize(percent).x, bar_at.y + 14 * s), ui::kTextDim, percent);
         ImGui::PopFont();
 
         // The steps' list.
-        float y = bar_at.y + 40 * s;
-        ImGui::PushFont(nullptr, 14.0f);
+        float y = bar_at.y + 44 * s;
+        ImGui::PushFont(nullptr, 16.0f);
         for (const auto& step : steps) {
             const float line = ImGui::GetTextLineHeight();
-            step_icon(list, ImVec2(bar_at.x + 9 * s, y + line / 2), 9 * s, step.state);
+            step_icon(list, ImVec2(bar_at.x + 10 * s, y + line / 2), 10 * s, step.state);
             const ImU32 colour = step.state == StepState::Active                                         ? ui::kTextLit
                                  : step.state == StepState::Pending || step.state == StepState::Skipped ? ui::kTextDim
                                                                                                         : ui::kText;
-            list->AddText(ImVec2(bar_at.x + 30 * s, y), colour, step.label.c_str());
-            y += line + 12 * s;
+            list->AddText(ImVec2(bar_at.x + 34 * s, y), colour, step.label.c_str());
+            y += line + 13 * s;
         }
         ImGui::PopFont();
         if (finished && (!succeeded || !note.empty() || uninstalling)) {
@@ -455,8 +457,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
 
         footer_line(s);
-        const ImVec2 button(110 * s, 32 * s);
-        ImGui::SetCursorPos(ImVec2(width - button.x - 20 * s, footer_top(s) + 7 * s));
+        const ImVec2 button(120 * s, 36 * s);
+        ImGui::SetCursorPos(ImVec2(width - button.x - 20 * s, footer_top(s) + 8 * s));
         if (ui::button(finished ? t.close : t.cancel, finished, button)) {
             return false;
         }
