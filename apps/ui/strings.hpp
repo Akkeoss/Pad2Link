@@ -9,6 +9,7 @@ struct Strings {
     // Navigation
     const char* nav_controller;
     const char* nav_test;
+    const char* nav_audio;
     const char* nav_preferences;
     const char* nav_about;
     // Test the inputs
@@ -57,6 +58,24 @@ struct Strings {
     const char* power_off;
     const char* power_off_text;
     const char* power_off_usb;
+    // Audio
+    const char* audio;  // the page's title
+    const char* windows_output;
+    const char* output_controller;
+    const char* output_user;
+    const char* headset;
+    const char* test_sound;
+    const char* test_sound_text;
+    const char* tone_left;
+    const char* tone_right;
+    const char* volume;
+    const char* microphone;
+    const char* test_microphone;
+    const char* stop_microphone;
+    const char* microphone_text;
+    const char* plug_headset;
+    const char* no_microphone;
+    const char* no_endpoint;
     // Preferences
     const char* preferences;
     const char* language_title;
@@ -98,6 +117,7 @@ struct Strings {
 inline const Strings kFrench{
     "Manette",
     "Tester les entrées",
+    "Audio",
     "Préférences",
     "À propos",
     "Nintendo Switch 2 Pro Controller",
@@ -144,6 +164,24 @@ inline const Strings kFrench{
     "Éteindre la manette",
     "Un appui sur un bouton la rallume.",
     "Branchée par câble, la manette reste allumée.",
+    "Audio",
+    "Sortie de Windows",
+    "Sur la manette",
+    "Sur tes appareils",
+    "Casque",
+    "Tester le son",
+    "Une tonalité à gauche, puis à droite, dans le casque branché sur la manette.",
+    "À gauche…",
+    "À droite…",
+    "Volume",
+    "Micro",
+    "Tester le micro",
+    "Arrêter",
+    "Parle dans le micro du casque : la barre suit ta voix. En Bluetooth, la manette n'envoie le micro que pendant le "
+    "test.",
+    "Branche un casque sur la manette.",
+    "Ce casque n'a pas de micro.",
+    "Windows ne montre pas encore le casque de la manette.",
     "Préférences",
     "Langue",
     "La fenêtre et le menu de l'icône suivent ce choix.",
@@ -196,6 +234,7 @@ inline const Strings kFrench{
 inline const Strings kEnglish{
     "Controller",
     "Test inputs",
+    "Audio",
     "Preferences",
     "About",
     "Nintendo Switch 2 Pro Controller",
@@ -242,6 +281,24 @@ inline const Strings kEnglish{
     "Switch the controller off",
     "Press a button to switch it on again.",
     "Plugged in by cable, the controller stays on.",
+    "Audio",
+    "Windows output",
+    "On the controller",
+    "On your devices",
+    "Headset",
+    "Test the sound",
+    "A tone on the left, then on the right, in the headset plugged into the controller.",
+    "Left…",
+    "Right…",
+    "Volume",
+    "Microphone",
+    "Test the microphone",
+    "Stop",
+    "Speak into the headset's microphone: the bar follows your voice. Over Bluetooth, the controller only sends the "
+    "microphone during the test.",
+    "Plug a headset into the controller.",
+    "This headset has no microphone.",
+    "Windows does not show the controller's headset yet.",
     "Preferences",
     "Language",
     "The window and the icon's menu follow this choice.",

@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "audio_check.hpp"
 #include "controller_view.hpp"
 #include "daemon_link.hpp"
 #include "imgui.h"
@@ -99,7 +100,7 @@ void apply_style(float scale) {
     ImGui::GetStyle() = style;
 }
 
-enum class Page { Controller, Test, Preferences, About };
+enum class Page { Controller, Test, Audio, Preferences, About };
 
 // The navigation column: one row per page, the current one marked like Steam's lists.
 void draw_navigation(Page& page, const ui::Strings& t, float s) {
@@ -113,6 +114,7 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
         const char* label;
     } rows[] = {{Page::Controller, t.nav_controller},
                 {Page::Test, t.nav_test},
+                {Page::Audio, t.nav_audio},
                 {Page::Preferences, t.nav_preferences},
                 {Page::About, t.nav_about}};
     const float height = 38 * s;
@@ -235,6 +237,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     ui::DaemonLink link;
     link.start();
+    ui::AudioCheck audio;
     Page page = Page::Controller;
 
     bool running = true;
@@ -290,6 +293,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 break;
             case Page::Test:
                 ui::draw_test_page(context, view);
+                break;
+            case Page::Audio:
+                ui::draw_audio_page(context, audio);
                 break;
             case Page::Preferences:
                 ui::draw_preferences_page(context);

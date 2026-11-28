@@ -5,6 +5,7 @@
 
 namespace pad2link::ui {
 
+class AudioCheck;
 class ControllerView;
 
 // The controller: its information sheet, Identify and Switch off.
@@ -12,6 +13,10 @@ void draw_controller_page(PageContext& c);
 
 // Test the inputs: the controller from the front, the top and back buttons as chips, the sticks.
 void draw_test_page(PageContext& c, const ControllerView& view);
+
+// Audio: the jack, where Windows plays, a tone in the controller's headset and its volume, the
+// microphone's level.
+void draw_audio_page(PageContext& c, AudioCheck& audio);
 
 // Preferences: the daemon's settings, each with what it does and what it costs.
 void draw_preferences_page(PageContext& c);

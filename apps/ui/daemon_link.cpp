@@ -136,6 +136,7 @@ void DaemonLink::refresh() {
             }
             s.charging = ipc::get(*reply, "charging") == "1";
             s.jack = ipc::get(*reply, "jack").value_or("");
+            s.audio_switched = ipc::get(*reply, "audio_switched") == "1";
             s.left_stick = stick(*reply, "stick_l");
             s.right_stick = stick(*reply, "stick_r");
             s.left_stick_source = ipc::get(*reply, "stick_l_source").value_or("");

@@ -122,14 +122,10 @@ void draw_about_page(PageContext& c) {
 
     // A report to paste into an issue.
     static std::chrono::steady_clock::time_point copied_at{};
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
-    if (ImGui::Button(t.copy_report)) {
+    if (button(t.copy_report)) {
         ImGui::SetClipboardText(report(c).c_str());
         copied_at = std::chrono::steady_clock::now();
     }
-    ImGui::PopStyleColor(3);
     if (std::chrono::steady_clock::now() - copied_at < std::chrono::seconds(2)) {
         ImGui::SameLine(0, 14 * s);
         ImGui::AlignTextToFramePadding();

@@ -19,6 +19,17 @@ void chip(ImDrawList* list, ImVec2 at, ImVec2 size, const char* label, bool lit,
     list->AddText(ImVec2(at.x + (size.x - text.x) / 2, at.y + (size.y - text.y) / 2), lit ? kTextLit : kTextDim, label);
 }
 
+bool button(const char* label, bool enabled, ImVec2 size) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
+    ImGui::BeginDisabled(!enabled);
+    const bool clicked = ImGui::Button(label, size);
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(3);
+    return clicked;
+}
+
 bool toggle(const char* id, bool on, bool enabled, float scale) {
     const ImVec2 size(42 * scale, 22 * scale);
     const ImVec2 at = ImGui::GetCursorScreenPos();

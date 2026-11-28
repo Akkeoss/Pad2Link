@@ -30,11 +30,15 @@ struct PageContext {
 // The page's title, in the title font.
 void page_title(const PageContext& c, const char* title);
 
+// An on/off switch at the cursor. True when it was clicked (never when disabled).
+bool toggle(const char* id, bool on, bool enabled, float scale);
+
 // A named button state: outlined, filled when lit.
 void chip(ImDrawList* list, ImVec2 at, ImVec2 size, const char* label, bool lit, float scale);
 
-// An on/off switch at the cursor. True when it was clicked (never when disabled).
-bool toggle(const char* id, bool on, bool enabled, float scale);
+// A button in the page's colours (sized to its label by default). True when clicked (never when
+// disabled).
+bool button(const char* label, bool enabled = true, ImVec2 size = ImVec2(0, 0));
 
 // Dim text that wraps at the content's right edge.
 void help_text(const char* text);

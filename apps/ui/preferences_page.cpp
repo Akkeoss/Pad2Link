@@ -129,13 +129,9 @@ void draw_preferences_page(PageContext& c) {
     help_text(t.logs_text);
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, 4 * s));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
-    if (ImGui::Button(t.logs_button)) {
+    if (button(t.logs_button)) {
         open_log_folder();
     }
-    ImGui::PopStyleColor(3);
     ImGui::Dummy(ImVec2(0, 24 * s));
     help_text(t.settings_file);
 }

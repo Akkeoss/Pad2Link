@@ -32,17 +32,6 @@ std::string masked(const std::string& serial) {
     return out;
 }
 
-bool styled_button(const char* label, bool enabled) {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
-    ImGui::BeginDisabled(!enabled);
-    const bool clicked = ImGui::Button(label);
-    ImGui::EndDisabled();
-    ImGui::PopStyleColor(3);
-    return clicked;
-}
-
 }  // namespace
 
 void draw_controller_page(PageContext& c) {
@@ -116,13 +105,13 @@ void draw_controller_page(PageContext& c) {
     // Identify, Switch off.
     const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
-    if (styled_button(t.identify, true)) {
+    if (button(t.identify, true)) {
         c.link.send("identify");
     }
     help_text(t.identify_text);
     ImGui::Dummy(ImVec2(0, 14 * s));
     const bool bluetooth = status.link == "bluetooth";
-    if (styled_button(t.power_off, bluetooth)) {
+    if (button(t.power_off, bluetooth)) {
         c.link.send("power_off");
     }
     help_text(bluetooth ? t.power_off_text : t.power_off_usb);

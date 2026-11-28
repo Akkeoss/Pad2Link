@@ -36,6 +36,7 @@ struct StatusSnapshot {
     std::optional<int> battery;  // percent
     bool charging = false;
     std::string jack;  // none, headphones, headset (when known)
+    bool audio_switched = false;  // Windows' default devices are the controller's
     std::optional<protocol::StickCalibration> left_stick, right_stick;  // when the daemon read them
     std::string left_stick_source, right_stick_source;  // factory or user
     // The controller's identity (empty until read).
