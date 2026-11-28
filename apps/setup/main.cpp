@@ -174,7 +174,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const auto start_install = [&] {
         work.steps = {{t.step_files}, {t.step_shortcut}, {usbip_ready ? t.step_usbip_present : t.step_usbip}, {t.step_launch}};
         screen = Screen::Working;
-        worker = std::thread([&work, &t, dir, autostart = autostart, usbip_ready] {
+        worker = std::thread([&work, &t, dir, start_with_windows = autostart, usbip_ready] {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             std::string error;
             work.set(0, StepState::Active);
@@ -191,7 +191,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 work.finish(false, error);
                 return;
             }
-            st::set_autostart(dir, autostart);
+            st::set_autostart(dir, start_with_windows);
             work.set(1, StepState::Done);
             work.set(2, StepState::Active);
             if (usbip_ready) {
@@ -263,7 +263,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             work.steps.push_back({t.step_remove_usbip});
         }
         screen = Screen::Working;
-        worker = std::thread([&work, &t, dir, fast_links, remove_data = remove_data, usbip] {
+        worker = std::thread([&work, &t, dir, fast_links, remove_settings = remove_data, usbip] {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             std::size_t i = 0;
             work.set(i, StepState::Active);
@@ -294,7 +294,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             work.set(i, StepState::Active);
             st::remove_files(dir);
             work.set(i++, StepState::Done);
-            if (remove_data) {
+            if (remove_settings) {
                 work.set(i, StepState::Active);
                 st::remove_user_data();
                 work.set(i++, StepState::Done);

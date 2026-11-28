@@ -292,7 +292,7 @@ ProbeOutcome run_probe_plan(ble_win::BleTransport& ble, const ProbePlan& plan, c
         ++index;
         std::this_thread::sleep_until(start + std::chrono::milliseconds(step.ms));
         while (next_variant < plan.variants.size() && plan.variants[next_variant].first <= step.ms) {
-            std::fprintf(log, "%7.1f s    %s\n", plan.variants[next_variant].first / 1000.0,
+            std::fprintf(log, "%7.1f s    %s\n", static_cast<double>(plan.variants[next_variant].first) / 1000.0,
                          plan.variants[next_variant].second.c_str());
             std::fflush(log);
             ++next_variant;

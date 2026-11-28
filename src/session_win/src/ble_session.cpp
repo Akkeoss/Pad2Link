@@ -223,10 +223,10 @@ struct BleSession::Impl {
             return;
         }
         const auto key = [] {
-            std::random_device device;
+            std::random_device entropy;
             proto::Key128 k{};
             for (auto& byte : k) {
-                byte = static_cast<std::uint8_t>(device() & 0xFF);
+                byte = static_cast<std::uint8_t>(entropy() & 0xFF);
             }
             return k;
         };
@@ -371,13 +371,13 @@ struct BleSession::Impl {
             device.reset_host_state();
         };
         const auto expose = [&]() -> bool {
-            std::string error;
+            std::string server_error;
             server = std::make_unique<usb_emu::UsbipServer>(device, static_cast<std::uint16_t>(options.port));
             server->on_log([this](const std::string& m) { log(m); });
             server->set_frame_clock(usbip_win2_frame);
-            if (!server->start(error)) {
+            if (!server->start(server_error)) {
                 server.reset();
-                fail(error);
+                fail(server_error);
                 return false;
             }
             log("virtual controller exported on 127.0.0.1:" + std::to_string(options.port));

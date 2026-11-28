@@ -1411,8 +1411,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     std::string ipc_error;
     if (app.ipc.start(on_ipc_request, ipc_error)) {
-        const auto name = pad2link::ipc::current_pipe_name();
-        app.log.write("clients: listening on " + std::string(name.begin(), name.end()));
+        std::string name;  // ASCII
+        for (const wchar_t c : pad2link::ipc::current_pipe_name()) {
+            name += static_cast<char>(c);
+        }
+        app.log.write("clients: listening on " + name);
     } else {
         app.log.write("clients: no pipe: " + ipc_error);
     }

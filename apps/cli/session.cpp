@@ -97,7 +97,7 @@ int cmd_session(int argc, char** argv) {
         std::string error;
         if (auto plan = load_probe_plan(source.string(), error)) {
             std::fprintf(log, "Plan         %s: %zu variants, %zu steps, %.1f s\n", name.c_str(), plan->variants.size(),
-                         plan->steps.size(), plan->end_ms / 1000.0);
+                         plan->steps.size(), static_cast<double>(plan->end_ms) / 1000.0);
             if (plan->audio_setup) {
                 console_audio_setup(*connection.ble, log);
             }

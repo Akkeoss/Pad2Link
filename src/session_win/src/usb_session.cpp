@@ -22,7 +22,14 @@ using namespace std::chrono_literals;
 
 namespace {
 
-std::string narrow(const std::wstring& text) { return std::string(text.begin(), text.end()); }  // ASCII IDs
+std::string narrow(const std::wstring& text) {  // ASCII IDs
+    std::string out;
+    out.reserve(text.size());
+    for (const wchar_t c : text) {
+        out += static_cast<char>(c);
+    }
+    return out;
+}
 
 }  // namespace
 
@@ -104,9 +111,9 @@ struct UsbSession::Impl {
             if (state->battery_mv) {
                 current.battery_mv = state->battery_mv;
             }
-            const auto same_power = [](const std::optional<proto::PowerInfo>& a, const std::optional<proto::PowerInfo>& b) {
-                return a.has_value() == b.has_value() &&
-                       (!a || (a->battery_level == b->battery_level && a->charging == b->charging));
+            const auto same_power = [](const std::optional<proto::PowerInfo>& lhs, const std::optional<proto::PowerInfo>& rhs) {
+                return lhs.has_value() == rhs.has_value() &&
+                       (!lhs || (lhs->battery_level == rhs->battery_level && lhs->charging == rhs->charging));
             };
             if (!same_power(before_power, current.power) || before_jack != current.headset_state) {
                 changed = true;

@@ -162,9 +162,9 @@ struct Monitor {
     [[nodiscard]] std::uint32_t nominal_spacing() const {
         std::uint32_t nominal = 0;
         std::size_t best = 0;
-        for (const auto& [spacing, count] : spacing_histogram) {
-            if (count > best) {
-                best = count;
+        for (const auto& [spacing, occurrences] : spacing_histogram) {
+            if (occurrences > best) {
+                best = occurrences;
                 nominal = spacing;
             }
         }
@@ -1270,7 +1270,7 @@ int cmd_headset_probe(int argc, char** argv) {
     }
     start_plan_at(*plan, from);
     std::printf("Plan         %zu variants, %zu steps, %.1f s\n", plan->variants.size(), plan->steps.size(),
-                plan->end_ms / 1000.0);
+                static_cast<double>(plan->end_ms) / 1000.0);
     // Fast link: no ThroughputOptimized request (15 ms), other links aligned on 15 ms.
     auto listening = connect_for_listening(scan_seconds, true, false);
     if (!listening.ble) {

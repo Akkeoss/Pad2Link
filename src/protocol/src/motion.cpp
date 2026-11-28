@@ -50,9 +50,10 @@ std::optional<Motion> QuaternionMotion::feed(const InputState& state) noexcept {
     const auto unit = [](std::uint32_t v) { return static_cast<float>(static_cast<double>(v) / 0x1FFFFFF * 2.0 - 1.0); };
     std::array<float, 4> q{};
     q[order[0]] = 1.0f;
-    q[order[1]] = unit((d[5] >> 1) | (d[6] << 7) | (d[7] << 15) | (static_cast<std::uint32_t>(d[8] & 0x03) << 23));
-    q[order[2]] = unit(d[9] | (d[10] << 8) | (d[11] << 16) | (static_cast<std::uint32_t>(d[12] & 0x01) << 24));
-    q[order[3]] = unit((d[12] >> 7) | (d[13] << 1) | (d[14] << 9) | (static_cast<std::uint32_t>(d[15]) << 17));
+    const auto b = [&d](std::size_t i) { return static_cast<std::uint32_t>(d[i]); };
+    q[order[1]] = unit((b(5) >> 1) | (b(6) << 7) | (b(7) << 15) | ((b(8) & 0x03) << 23));
+    q[order[2]] = unit(b(9) | (b(10) << 8) | (b(11) << 16) | ((b(12) & 0x01) << 24));
+    q[order[3]] = unit((b(12) >> 7) | (b(13) << 1) | (b(14) << 9) | (b(15) << 17));
     const float sign = q[0] < 0 ? -1.0f : 1.0f;
     const float norm = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);  // >= 1
     for (auto& c : q) {
