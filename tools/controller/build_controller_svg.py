@@ -14,7 +14,7 @@ reference for the style, the positions were measured on the product's front phot
 the face plate, the outline). No image is copied: every curve is built here from measured points.
 The buttons that cannot be seen from the front (ZL, ZR, GL, GR) are shown by the UI next to it.
 
-Units are millimetres. The UI (step 9) reads the files with nanosvg, which has no text and no
+Units are millimetres. The UI reads the files with nanosvg, which has no text and no
 CSS: letters are stroked paths and every style is a presentation attribute. Element ids:
   body                       the outline; panel: the face plate
   btn_<name>                 a button: a b x y minus plus capture home c l r

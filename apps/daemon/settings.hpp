@@ -12,8 +12,7 @@ struct Settings {
     // Windows' default audio devices follow the headset plugged into the controller's jack.
     bool auto_audio_switch = true;
     // Keep the controller's headphone output on while a headset is plugged (sounds start at once,
-    // some battery). On while being tried; the default is to be decided after measuring the
-    // battery (PLAN step 8).
+    // some battery). On by default (the user's choice); a battery measurement could revisit it.
     bool keep_headset_ready = true;
     // The user's own default audio devices, to come back to when the headset is unplugged: render
     // then capture, for the console, multimedia and communications roles (endpoint IDs).

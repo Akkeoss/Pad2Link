@@ -1,5 +1,5 @@
 // pad2link-cli virtual --fake: exports the virtual Switch 2 Pro Controller on 127.0.0.1 with a
-// fake source behind it (step 5: test the USB side without Bluetooth). Attach it with
+// fake source behind it (to test the USB side without Bluetooth). Attach it with
 // usbip-win2 on Windows, or with the Linux usbip client in WSL.
 #include "virtual.hpp"
 
@@ -37,7 +37,7 @@ int cmd_virtual(int argc, char** argv) {
     }
     if (!fake || port == 0 || port > 65535) {
         std::fprintf(stderr, "Usage: pad2link-cli virtual --fake [--port N] [--seconds N]\n"
-                             "       (the Bluetooth source comes with step 6 of docs/PLAN.md)\n");
+                             "       (the Bluetooth source: pad2link-cli bridge --ble)\n");
         return 2;
     }
 

@@ -1,6 +1,6 @@
 // pad2link-ui: the settings and test window (Dear ImGui on Direct3D 11). It talks to the daemon
 // over its pipe (src/ipc): status and settings, and the input states it pushes for the test page.
-// A navigation column on the left, the page on the right (pages.hpp). Step 9 of docs/PLAN.md.
+// A navigation column on the left, the page on the right (pages.hpp).
 #include <windows.h>
 #include <d3d11.h>
 

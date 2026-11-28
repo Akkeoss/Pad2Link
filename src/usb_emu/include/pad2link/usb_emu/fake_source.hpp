@@ -1,4 +1,4 @@
-// Fake controller behind the virtual device, to test the USB side without Bluetooth (step 5):
+// Fake controller behind the virtual device, to test the USB side without Bluetooth:
 // answers commands with the real controller's captured responses, follows the report selection
 // (03/0A), and streams input reports every 4 ms (like the real one over USB) with the A button
 // pressed half a second every two seconds so that joy.cpl and Steam show something happening.

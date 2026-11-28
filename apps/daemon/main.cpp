@@ -268,7 +268,7 @@ void update_tray(bool add) {
     wcsncpy_s(data.szTip, (product_line() + L"\n" + status_text(s)).c_str(), _TRUNCATE);
 
     // Every battery change in the log: the discharge rate, with and without the ready headset
-    // output, comes from there (PLAN step 8, consumption).
+    // output, comes from there.
     if (percent && (*percent != app.logged_battery || charging(s) != app.logged_charging)) {
         app.logged_battery = *percent;
         app.logged_charging = charging(s);
