@@ -17,6 +17,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace pad2link::audio_win {
@@ -28,6 +29,10 @@ struct ControllerEndpoints {
 
 // The controller's active audio endpoints, if Windows shows them yet.
 [[nodiscard]] ControllerEndpoints find_controller_endpoints();
+
+// Lowers the endpoint's Windows volume to `ceiling` (0..1) when it is above it, never raises it.
+// Returns the volume it had, nullopt when the endpoint has no volume control.
+std::optional<float> cap_volume(const std::wstring& endpoint, float ceiling);
 
 // Makes Windows reopen its stream to the default output: another active output for a moment,
 // then the default again. Windows keeps one stream per output and mixes every application in it;

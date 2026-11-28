@@ -2,6 +2,7 @@
 
 // clang-format off
 #include <windows.h>
+#include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
 #include <propsys.h>
@@ -134,6 +135,23 @@ bool reopen_default_output() {
         return ok;
     }
     return false;
+}
+
+std::optional<float> cap_volume(const std::wstring& endpoint, float ceiling) {
+    const auto e = enumerator();
+    ComPtr<IMMDevice> device;
+    ComPtr<IAudioEndpointVolume> volume;
+    float level = 0;
+    if (!e || endpoint.empty() || FAILED(e->GetDevice(endpoint.c_str(), &device)) ||
+        FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+                                reinterpret_cast<void**>(volume.GetAddressOf()))) ||
+        FAILED(volume->GetMasterVolumeLevelScalar(&level))) {
+        return std::nullopt;
+    }
+    if (level > ceiling) {
+        (void)volume->SetMasterVolumeLevelScalar(ceiling, nullptr);
+    }
+    return level;
 }
 
 ControllerEndpoints find_controller_endpoints() {

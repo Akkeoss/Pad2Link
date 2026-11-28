@@ -50,6 +50,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;    // the icon's mouse events
 constexpr UINT kStatusMessage = WM_APP + 2;  // the session's status changed
 constexpr UINT kAudioMessage = WM_APP + 3;   // an audio device or a default device changed
 constexpr UINT kIpcMessage = WM_APP + 4;     // a client's request, answered on the UI thread
+constexpr float kHeadsetVolumeCeiling = 0.70f;  // the controller's headphones when a headset goes in
 constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3, kMenuAudioSwitch = 4, kMenuHeadsetReady = 5, kMenuOpen = 6;
 constexpr int kLowBattery = 15, kBatteryRearm = 25;  // percent
 constexpr std::uintmax_t kMaxLogSize = 5 * 1024 * 1024;
@@ -108,6 +109,7 @@ struct App {
     std::uint8_t logged_jack = 0xFF;                // UI thread only: jack meaning last logged
     int logged_battery = -1;                        // UI thread only: battery percent last logged
     bool logged_charging = false;
+    std::wstring capped_headphones;                 // UI thread only: volume lowered for this plug
     std::atomic<bool> audio_event_pending{false};   // one kAudioMessage in the queue at a time
 
     std::atomic<bool> stopping{false};
@@ -340,6 +342,20 @@ void follow_jack(const View& s) {
         std::snprintf(text, sizeof(text), "jack state 0x%02X: %s", state,
                       plugged ? (proto::headset_has_microphone(state) ? "headset with microphone" : "headphones") : "empty");
         app.log.write(text);
+    }
+    // Not too loud for the ears: each time a headset is plugged in (and when the cable or Bluetooth
+    // takes over: another Windows device), the controller's headphones at 70 % at most.
+    if (plugged && endpoints.headphones != app.capped_headphones) {
+        app.capped_headphones = endpoints.headphones;
+        if (const auto before = pad2link::audio_win::cap_volume(endpoints.headphones, kHeadsetVolumeCeiling);
+            before && *before > kHeadsetVolumeCeiling) {
+            char text[96];
+            std::snprintf(text, sizeof(text), "audio: headset plugged, its volume lowered from %.0f %% to %.0f %%",
+                          static_cast<double>(*before * 100), static_cast<double>(kHeadsetVolumeCeiling * 100));
+            app.log.write(text);
+        }
+    } else if (!plugged) {
+        app.capped_headphones.clear();
     }
     if (!app.settings.auto_audio_switch) {
         if (app.audio.switched()) {

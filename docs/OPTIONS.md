@@ -70,4 +70,7 @@ n'est envoyée.
   icône (pourcentage approximatif, charge en cours) et prévient vers 15 %.
 - **Reconnexion** : quand la manette s'éteint ou s'éloigne, Pad2Link s'en aperçoit en une
   seconde et l'attend. Un appui sur un bouton suffit pour la reconnecter.
+- **Volume du casque** : à chaque branchement d'un casque sur la manette, Pad2Link ramène son
+  volume à 70 % s'il était plus haut, pour épargner tes oreilles (en USB comme en Bluetooth). Un
+  volume plus bas reste tel quel, et tu peux le remonter ensuite.
 - **Câble USB** : brancher le câble fait passer la manette en USB au bout de quelques secondes (la manette virtuelle disparaît, le son passe par le câble). En retirant le câble, la manette s'éteint : appuie sur un bouton pour la reconnecter en Bluetooth.

@@ -69,4 +69,7 @@ sent anywhere.
   (approximate percentage, charging) and warns you at about 15 %.
 - **Reconnection**: when the controller is switched off or out of range, Pad2Link notices within
   a second and waits for it. Press a button to reconnect it.
+- **Headset volume**: each time a headset is plugged into the controller, Pad2Link brings its
+  volume down to 70 % if it was higher, to spare your ears (over USB and Bluetooth). A lower
+  volume stays as it is, and you can turn it up afterwards.
 - **USB cable**: plugging the cable in switches the controller to USB within a few seconds (the virtual controller goes away, the sound goes through the cable). When you unplug it, the controller switches off: press a button to reconnect it over Bluetooth.
