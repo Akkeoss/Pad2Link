@@ -193,7 +193,6 @@ std::optional<HeadsetReport> parse_pro_headset_report(ByteSpan data) noexcept {
     constexpr std::size_t kAudioStateOffset = 0x0D;
     constexpr std::size_t kAudioLengthOffset = 0x0E;
     constexpr std::size_t kAudioOffset = 0x0F;
-    constexpr std::size_t kInserted = 2 + kHeadsetAudioChunkSize;  // 0x34
     if (data.size() < kAudioOffset + kHeadsetAudioChunkSize) {
         return std::nullopt;
     }
@@ -210,7 +209,7 @@ std::optional<HeadsetReport> parse_pro_headset_report(ByteSpan data) noexcept {
     out.state.motion = {};
 
     // The original 0x0E.. part (motion) follows the inserted block, when present.
-    const std::size_t motion_format_offset = 0x0E + kInserted;
+    const std::size_t motion_format_offset = kHeadsetAudioInsertOffset + kHeadsetAudioInsertSize;
     if (data.size() > motion_format_offset) {
         out.state.motion_format = data[motion_format_offset];
         if (data.size() >= motion_format_offset + 1 + kMotionBlockSize) {

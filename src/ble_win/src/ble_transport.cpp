@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "pad2link/ble_win/ble_transport.hpp"
+#include "pad2link/protocol/headset_audio.hpp"
 #include "pad2link/protocol/ids.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/protocol/rumble.hpp"
@@ -715,10 +716,11 @@ private:
         }
         if (split) {
             // Headset report for the microphone: the audio goes to the microphone handler, the
-            // rest is report 0x09 again (the 0x34 inserted bytes at 0x0D removed, ID added).
+            // rest is report 0x09 again (length and audio removed after the headset state, the
+            // first-chunk mark cleared, ID added).
             const auto bytes = to_bytes(value);
             deliver_microphone(proto::ByteSpan(bytes.data(), bytes.size()));
-            constexpr std::size_t kInserted = 0x0D, kInsertedSize = 2 + proto::kHeadsetAudioChunkSize;
+            constexpr std::size_t kInserted = proto::kHeadsetAudioInsertOffset, kInsertedSize = proto::kHeadsetAudioInsertSize;
             if (bytes.size() < kInserted + kInsertedSize) {
                 return;
             }
@@ -727,6 +729,7 @@ private:
             report.push_back(proto::report_id::kPro);
             report.insert(report.end(), bytes.begin(), bytes.begin() + kInserted);
             report.insert(report.end(), bytes.begin() + kInserted + kInsertedSize, bytes.end());
+            report[kInserted] = static_cast<std::uint8_t>(report[kInserted] & ~proto::kHeadsetFirstChunk);  // state, at 0x0D + ID
             if (handler_) {
                 handler_(transport::InputReport{proto::ByteSpan(report.data(), report.size()), received_at, false});
             }

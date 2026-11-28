@@ -119,7 +119,7 @@ TEST(HeadsetReport, ExtractsAudioChunkAndShiftedMotion) {
     for (std::size_t i = 0; i < kHeadsetAudioChunkSize; ++i) {
         d[0x0F + i] = static_cast<std::uint8_t>(i + 1);
     }
-    d[0x42] = 40;  // motion format, shifted by 0x34
+    d[0x41] = 40;  // motion format, shifted by 0x33 (length and audio)
 
     const auto r = parse_pro_headset_report(d);
     ASSERT_TRUE(r.has_value());

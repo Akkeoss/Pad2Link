@@ -119,9 +119,13 @@ struct InputState {
 // USB: dispatches on the leading report ID (0x05 or 0x09).
 [[nodiscard]] std::optional<InputState> parse_usb_report(ByteSpan data) noexcept;
 
-// Bluetooth headset report (characteristic ...c0f9, firmware >= 2.0.0): report 0x09 with
-// 0x34 bytes inserted at 0x0D (state, length, 0x32 bytes of Opus audio).
+// Bluetooth headset report (characteristic ...c0f9, firmware >= 2.0.0): report 0x09 with the
+// audio inserted after its headset state (0x0D, bit 3 set on a packet's first chunk): length at
+// 0x0E, 0x32 bytes of Opus audio from 0x0F, then report 0x09 from its 0x0E on (motion format at
+// 0x41: 28/11/2026, the motion format 40 read as the jack state when 0x34 bytes were removed).
 // Two consecutive chunks form one 100-byte Opus packet (48 kHz, mono, 20 ms).
+inline constexpr std::size_t kHeadsetAudioInsertOffset = 0x0E;
+inline constexpr std::size_t kHeadsetAudioInsertSize = 1 + kHeadsetAudioChunkSize;  // length + audio
 struct HeadsetReport {
     InputState state;
     std::uint8_t audio_length = 0;
