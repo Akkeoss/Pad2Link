@@ -63,6 +63,11 @@ public:
     void on_log(LogHandler handler);
     // Every input report of the connected controller (see Bridge::on_input). Set before run().
     void on_input(bridge::Bridge::InputHandler handler);
+    // Report 0x05 (the documented IMU) while set_imu(true), when report 0x09 is the input (see
+    // BleTransport::set_imu); with report 0x05 selected, it comes through on_input. Set before run().
+    void on_imu(bridge::Bridge::InputHandler handler);
+    // For the test page: costs a second notification per connection event, so only while watched.
+    void set_imu(bool wanted);
     // The connected controller blinks and vibrates (Bridge::identify). False when none is connected.
     bool identify();
     // 06/02 to the connected controller (Bridge::power_off). False when none is connected.

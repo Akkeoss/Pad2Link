@@ -27,6 +27,7 @@
 #include "directinput.hpp"
 #include "pad2link/audio_win/default_devices.hpp"
 #include "pad2link/ipc/pipe_win.hpp"
+#include "pad2link/protocol/motion.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/ble_session.hpp"
 #include "pad2link/session_win/usb_session.hpp"
@@ -115,6 +116,10 @@ struct App {
     std::unique_ptr<UsbSession> usb_session;
     std::thread usb_thread;
     pad2link::ipc::PipeServer ipc;
+    // The test page asks for the motion (command=motion) every second while it shows: over
+    // Bluetooth, report 0x05 is listened to until the lease ends (UI thread only).
+    std::chrono::steady_clock::time_point motion_until{};
+    bool motion_on = false;
 };
 
 App app;
@@ -545,18 +550,44 @@ void count_input(pad2link::transport::Clock::time_point received) {
     }
 }
 
+// The newest motion: report 0x05 (Steam's choice, or listened to besides 0x09 over Bluetooth
+// for the test page) or report 0x09's quaternion over USB. On the transport threads.
+struct MotionState {
+    std::mutex mutex;
+    proto::QuaternionMotion quaternion;
+    proto::Motion latest;
+    pad2link::transport::Clock::time_point at{};
+} motion_state;
+
+void update_motion(const proto::InputState& state, pad2link::transport::Clock::time_point received) {
+    std::lock_guard lock(motion_state.mutex);
+    const auto motion = state.imu ? std::optional(proto::motion_from_imu(*state.imu)) : motion_state.quaternion.feed(state);
+    if (motion) {
+        motion_state.latest = *motion;
+        motion_state.at = received;
+    }
+}
+
+// Report 0x05 listened to besides report 0x09 (Bluetooth, the test page).
+void receive_imu(const pad2link::transport::InputReport& report) {
+    if (const auto state = proto::parse_usb_report(report.bytes)) {
+        update_motion(*state, report.received);
+    }
+}
+
 void publish_input(const char* link, const pad2link::transport::InputReport& report) {
     if (report.headset || !app.ipc.has_watchers()) {
         return;
     }
     count_input(report.received);
+    const auto state = proto::parse_usb_report(report.bytes);
+    if (!state) {
+        return;
+    }
+    update_motion(*state, report.received);
     const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(report.received.time_since_epoch()).count();
     auto last = last_input_ms.load();
     if (ms - last < 8 || !last_input_ms.compare_exchange_strong(last, ms)) {
-        return;
-    }
-    const auto state = proto::parse_usb_report(report.bytes);
-    if (!state) {
         return;
     }
     char id[4], buttons[12], hz[16], jitter[16];
@@ -567,17 +598,40 @@ void publish_input(const char* link, const pad2link::transport::InputReport& rep
         std::snprintf(hz, sizeof(hz), "%.0f", input_rate.hz);
         std::snprintf(jitter, sizeof(jitter), "%.2f", input_rate.jitter_ms);
     }
-    app.ipc.publish({{"event", "input"},
-                     {"link", link},
-                     {"report", id},
-                     {"buttons", buttons},
-                     {"lx", std::to_string(state->left.x)},
-                     {"ly", std::to_string(state->left.y)},
-                     {"rx", std::to_string(state->right.x)},
-                     {"ry", std::to_string(state->right.y)},
-                     {"hz", hz},
-                     {"jitter_ms", jitter},
-                     {"t", std::to_string(ms)}});
+    pad2link::ipc::Message event{{"event", "input"},
+                                 {"link", link},
+                                 {"report", id},
+                                 {"buttons", buttons},
+                                 {"lx", std::to_string(state->left.x)},
+                                 {"ly", std::to_string(state->left.y)},
+                                 {"rx", std::to_string(state->right.x)},
+                                 {"ry", std::to_string(state->right.y)},
+                                 {"hz", hz},
+                                 {"jitter_ms", jitter},
+                                 {"t", std::to_string(ms)}};
+    {
+        std::lock_guard lock(motion_state.mutex);
+        if (report.received - motion_state.at < std::chrono::milliseconds(250)) {
+            const auto& m = motion_state.latest;
+            char gyro[64], accel[64];
+            std::snprintf(gyro, sizeof(gyro), "%.1f,%.1f,%.1f", static_cast<double>(m.gyro_dps[0]),
+                          static_cast<double>(m.gyro_dps[1]), static_cast<double>(m.gyro_dps[2]));
+            std::snprintf(accel, sizeof(accel), "%.3f,%.3f,%.3f", static_cast<double>(m.accel_g[0]),
+                          static_cast<double>(m.accel_g[1]), static_cast<double>(m.accel_g[2]));
+            event.emplace_back("gyro", gyro);
+            event.emplace_back("accel", accel);
+        }
+    }
+    app.ipc.publish(event);
+}
+
+// Over Bluetooth, report 0x05 is listened to while the test page holds its lease (UI thread).
+void apply_motion_lease() {
+    const bool wanted = std::chrono::steady_clock::now() < app.motion_until;
+    if (wanted != app.motion_on && app.session) {
+        app.motion_on = wanted;
+        app.session->set_imu(wanted);
+    }
 }
 
 ipc::Message answer(const ipc::Message& request) {
@@ -585,6 +639,12 @@ ipc::Message answer(const ipc::Message& request) {
     if (command == "watch") {
         return {{"ok", "1"}};  // the pipe pushes publish_input() to this client from now on
     }
+    if (command == "motion") {
+        app.motion_until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        apply_motion_lease();
+        return {{"ok", "1"}};
+    }
+    apply_motion_lease();  // the window asks for its status every second: ends a lapsed lease
     if (command == "identify") {
         const auto v = current_view();
         const bool ok = v.link == View::Link::Usb       ? app.usb_session->identify()
@@ -730,6 +790,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         case kStatusMessage:
         case kAudioMessage: {
             if (message == kStatusMessage) {
+                apply_motion_lease();  // ends it within 2 s once the test page is gone
                 update_tray(false);
             } else {
                 app.audio_event_pending = false;
@@ -864,6 +925,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     app.session = std::make_unique<BleSession>(options);
     app.session->on_log([](const std::string& line) { app.log.write(line); });
     app.session->on_input([](const pad2link::transport::InputReport& r) { publish_input("bluetooth", r); });
+    app.session->on_imu(receive_imu);
     app.session->on_status([](const BleSessionStatus& s) {
         {
             std::lock_guard lock(app.mutex);

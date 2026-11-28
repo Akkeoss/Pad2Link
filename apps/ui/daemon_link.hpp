@@ -2,6 +2,7 @@
 // once a second on a background thread, so that the window never waits for the pipe.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -23,6 +24,9 @@ struct InputSnapshot {
     std::uint32_t buttons = 0;
     std::uint16_t lx = 2048, ly = 2048, rx = 2048, ry = 2048;  // raw 12-bit
     float hz = 0, jitter_ms = 0;  // the controller's report rate, over the last second
+    // Pitch, yaw, roll rates in degrees per second and acceleration in g, SDL's axes (when sent:
+    // after want_motion(), over Bluetooth after about a second).
+    std::optional<std::array<float, 3>> gyro, accel;
 };
 
 struct StatusSnapshot {
@@ -65,6 +69,9 @@ public:
     void set_setting(const std::string& name, const std::string& value);
     // A request to the daemon without an answer to show (identify, power_off), on the background thread.
     void send(const std::string& command);
+    // The test page shows: called every frame, it asks the daemon for the motion once a second
+    // (a 3-second lease: over Bluetooth, report 0x05 is listened to only meanwhile).
+    void want_motion();
 
 private:
     void poll_status();
@@ -78,6 +85,7 @@ private:
     StatusSnapshot status_;
     SettingsSnapshot settings_;
     std::vector<ipc::Message> pending_;  // requests to send
+    std::chrono::steady_clock::time_point motion_asked_{};
     std::atomic<bool> stopping_{false};
     std::thread status_thread_;
 };

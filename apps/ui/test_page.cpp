@@ -1,6 +1,7 @@
 // Test the inputs: the controller from the front (pressed buttons lit, stick caps moving), the
-// buttons it cannot show as chips below (like Steam's lists), the sticks' values.
+// buttons it cannot show as chips below (like Steam's lists), the sticks' values and the motion.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <span>
@@ -37,6 +38,25 @@ std::string axis_text(const char* name, float x, float y, bool french) {
     return s;
 }
 
+// "Gyroscope   x +12   y -3   z +0 °/s", or a dash while the daemon sends none.
+std::string motion_text(const char* name, const std::optional<std::array<float, 3>>& v, int decimals, const char* unit,
+                        bool french) {
+    char text[128];
+    if (!v) {
+        std::snprintf(text, sizeof(text), "%s    -", name);
+        return text;
+    }
+    const double zero = 0.5 * std::pow(10.0, -decimals);
+    const auto shown = [zero](float x) { return std::fabs(x) < zero ? 0.0 : static_cast<double>(x); };  // no "-0"
+    std::snprintf(text, sizeof(text), "%s    x %+.*f   y %+.*f   z %+.*f %s", name, decimals, shown((*v)[0]), decimals,
+                  shown((*v)[1]), decimals, shown((*v)[2]), unit);
+    std::string s = text;
+    if (french) {
+        std::replace(s.begin(), s.end(), '.', ',');
+    }
+    return s;
+}
+
 }  // namespace
 
 void draw_test_page(PageContext& c, const ControllerView& view) {
@@ -45,6 +65,7 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
     const auto input = c.link.input();
     ImDrawList* list = ImGui::GetWindowDrawList();
     const float s = c.scale;
+    c.link.want_motion();
 
     // Header: the controller's name, how it is connected, its battery.
     page_title(c, t.controller);
@@ -75,11 +96,11 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
         ImGui::SameLine(0, 18 * s);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", text.c_str());
     }
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0, 22 * s));  // the drawing keeps clear of the header
 
     // The drawing, as large as the window allows above the chips and values.
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float below = 200 * s;  // the chips, the values, the rumble button
+    const float below = 224 * s;  // the chips, the values, the rumble button
     const ImVec2 natural = view.size();
     const float width = std::max(100.0f, std::min(avail.x, (avail.y - below) * natural.x / natural.y));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -132,6 +153,12 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
     ImGui::TextUnformatted(axis_text(t.left_stick, state.lx, state.ly, c.french).c_str());
     ImGui::SameLine(groups_left + groups_width / 2 + 24 * s - ImGui::GetWindowPos().x);
     ImGui::TextUnformatted(axis_text(t.right_stick, state.rx, state.ry, c.french).c_str());
+    if (input.fresh) {
+        ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
+        ImGui::TextUnformatted(motion_text(t.gyro, input.gyro, 0, "°/s", c.french).c_str());
+        ImGui::SameLine(groups_left + groups_width / 2 + 24 * s - ImGui::GetWindowPos().x);
+        ImGui::TextUnformatted(motion_text(t.accel, input.accel, 2, "g", c.french).c_str());
+    }
     ImGui::PopStyleColor();
     const char* hint = !status.daemon ? t.no_daemon : status.link == "none" ? t.waiting : !input.fresh ? t.no_input : nullptr;
     if (hint != nullptr) {

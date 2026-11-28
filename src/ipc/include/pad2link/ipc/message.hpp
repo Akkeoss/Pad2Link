@@ -24,7 +24,11 @@
 //                        event=input: link (bluetooth|usb), report (05|09), buttons (hex, the
 //                        protocol's button bits), lx ly rx ry (raw 12-bit stick values), hz and
 //                        jitter_ms (the reports' rate and interval spread, over the last second),
-//                        t (ms)
+//                        t (ms); when known, gyro (pitch,yaw,roll in degrees per second) and
+//                        accel (x,y,z in g), in SDL's axes (protocol/motion.hpp)
+//   command=motion    -> ok: the motion for 3 s (over Bluetooth, report 0x05 is listened to
+//                        besides 0x09, a second notification per connection event); the test
+//                        page renews it every second while it shows
 // Unknown keys are ignored, so that both sides can add some.
 #pragma once
 

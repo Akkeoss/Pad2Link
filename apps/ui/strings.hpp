@@ -22,6 +22,8 @@ struct Strings {
     const char* back;      // the buttons on the back
     const char* left_stick;
     const char* right_stick;
+    const char* gyro;      // followed by the rates around x, y, z in degrees per second
+    const char* accel;     // followed by x, y, z in g
     const char* no_daemon;
     const char* waiting;   // the daemon runs, no controller yet
     const char* no_input;  // connected, no input states (an older daemon?)
@@ -108,6 +110,8 @@ inline const Strings kFrench{
     "Dos",
     "Stick gauche",
     "Stick droit",
+    "Gyroscope",
+    "Accéléromètre",
     "Pad2Link ne tourne pas en arrière-plan : lance-le (icône de la zone de notification).",
     "En attente de la manette : appuie sur un bouton.",
     "Les entrées n'arrivent pas : redémarre Pad2Link.",
@@ -204,6 +208,8 @@ inline const Strings kEnglish{
     "Back",
     "Left stick",
     "Right stick",
+    "Gyroscope",
+    "Accelerometer",
     "Pad2Link is not running in the background: start it (notification area icon).",
     "Waiting for the controller: press a button.",
     "No input arrives: restart Pad2Link.",

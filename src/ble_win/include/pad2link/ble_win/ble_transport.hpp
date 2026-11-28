@@ -140,6 +140,12 @@ public:
     // once, instead of each GATT call waiting for its timeout (about 7.7 s, 27/11/2026).
     virtual void abandon() = 0;
 
+    // Report 0x05 (the documented IMU) besides report 0x09, passed to `handler` in USB framing on
+    // a WinRT thread while it is set (empty: off). With report 0x05 selected, it already is the
+    // input and nothing is added. Costs a second notification per connection event: for the
+    // test page, not for games.
+    virtual bool set_imu(transport::ReportHandler handler) = 0;
+
     // Diagnostics: subscribes to a notifying characteristic of the controller service, besides
     // the input channel; several may be listened to at once (listening again to the same one
     // replaces its handler). `report_rate`, when set, is first written to its

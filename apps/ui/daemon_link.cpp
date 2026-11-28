@@ -32,6 +32,25 @@ std::optional<protocol::StickCalibration> stick(const ipc::Message& m, const cha
     return c.x.valid() && c.y.valid() ? std::optional(c) : std::nullopt;
 }
 
+// "x,y,z".
+std::optional<std::array<float, 3>> triple(const ipc::Message& m, const char* key) {
+    const auto text = ipc::get(m, key);
+    if (!text) {
+        return std::nullopt;
+    }
+    std::array<float, 3> v{};
+    const char* p = text->c_str();
+    for (std::size_t i = 0; i < 3; ++i) {
+        char* end = nullptr;
+        v[i] = std::strtof(p, &end);
+        if (end == p || (i < 2 && *end != ',')) {
+            return std::nullopt;
+        }
+        p = end + 1;
+    }
+    return v;
+}
+
 std::uint16_t raw_axis(const ipc::Message& m, const char* key) {
     const auto value = ipc::get(m, key);
     return value ? static_cast<std::uint16_t>(std::strtoul(value->c_str(), nullptr, 10)) : std::uint16_t{2048};
@@ -56,6 +75,8 @@ void DaemonLink::start() {
         s.ry = raw_axis(event, "ry");
         s.hz = std::strtof(ipc::get(event, "hz").value_or("0").c_str(), nullptr);
         s.jitter_ms = std::strtof(ipc::get(event, "jitter_ms").value_or("0").c_str(), nullptr);
+        s.gyro = triple(event, "gyro");
+        s.accel = triple(event, "accel");
         std::lock_guard lock(mutex_);
         input_ = s;
         input_time_ = Clock::now();
@@ -90,11 +111,15 @@ void DaemonLink::send_pending() {
     if (pending.empty()) {
         return;
     }
+    bool changes = false;
     for (const auto& request : pending) {
         std::string error;
         (void)ipc::request(request, error, 1000);
+        changes = changes || ipc::get(request, "command") != "motion";
     }
-    refresh();  // what the daemon really has now
+    if (changes) {
+        refresh();  // what the daemon really has now
+    }
 }
 
 void DaemonLink::refresh() {
@@ -171,6 +196,15 @@ void DaemonLink::set_setting(const std::string& name, const std::string& value) 
 void DaemonLink::send(const std::string& command) {
     std::lock_guard lock(mutex_);
     pending_.push_back({{"command", command}});
+}
+
+void DaemonLink::want_motion() {
+    std::lock_guard lock(mutex_);
+    const auto now = Clock::now();
+    if (now - motion_asked_ >= std::chrono::seconds(1)) {
+        motion_asked_ = now;
+        pending_.push_back({{"command", "motion"}});
+    }
 }
 
 InputSnapshot DaemonLink::input() const {

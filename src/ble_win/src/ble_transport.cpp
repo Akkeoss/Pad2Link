@@ -5,6 +5,7 @@
 //   inputs     notifications on the report 0x05 or 0x09 characteristic; the report ID, absent
 //              over Bluetooth, is prepended so that consumers see USB framing
 //   rumble     write without response on cc483f51-...-2b05: 00 + left block + right block
+//   imu        report 0x05 listened to besides report 0x09 on request (set_imu: the test page)
 // WinRT calls are blocking (.get()) on the caller's thread; notifications arrive on the WinRT
 // thread pool.
 #include <winrt/Windows.Devices.Bluetooth.GenericAttributeProfile.h>
@@ -237,6 +238,20 @@ public:
             std::lock_guard mic(microphone_mutex_);
             microphone_handler_ = std::move(handler);
             microphone_on_ = static_cast<bool>(microphone_handler_);
+        }
+        return apply_input_locked();
+    }
+
+    bool set_imu(transport::ReportHandler handler) override {
+        std::lock_guard lock(input_mutex_);
+        if (!input_unified_) {
+            set_error("report 0x05 characteristic missing");
+            return false;
+        }
+        {
+            std::lock_guard imu(imu_mutex_);
+            imu_handler_ = std::move(handler);
+            imu_on_ = static_cast<bool>(imu_handler_);
         }
         return apply_input_locked();
     }
@@ -525,15 +540,36 @@ private:
         }
     }
 
-    // Sets the subscriptions for host_channel_ and the microphone. Caller holds input_mutex_.
+    // Sets the subscriptions for host_channel_, the microphone and the IMU. Caller holds
+    // input_mutex_.
     bool apply_input_locked() {
         bool microphone = false;
+        bool imu = false;
         {
             std::lock_guard mic(microphone_mutex_);
             microphone = microphone_on_;
         }
+        {
+            std::lock_guard lock(imu_mutex_);
+            imu = imu_on_;
+        }
         const InputChannel wanted =
             host_channel_ == InputChannel::Pro09 && microphone ? InputChannel::ProHeadset09 : host_channel_;
+        const bool microphone_listener = microphone && host_channel_ == InputChannel::Unified05;
+        const bool imu_listener = imu && host_channel_ != InputChannel::Unified05;
+        // Listeners stop before the input moves: one may sit on the characteristic the input moves
+        // to (the headset report, report 0x05), and switching it off afterwards would silence the
+        // input as well.
+        if (!microphone_listener && microphone_listener_) {
+            std::lock_guard listening(listen_mutex_);
+            stop_listener_locked(parse_uuid(proto::gatt::kInputProHeadset));
+            microphone_listener_ = false;
+        }
+        if (!imu_listener && imu_listener_) {
+            std::lock_guard listening(listen_mutex_);
+            stop_listener_locked(parse_uuid(proto::gatt::kInputUnified));
+            imu_listener_ = false;
+        }
         bool ok = true;
         if (wanted != input_channel_) {
             const bool was_started = static_cast<bool>(input_);
@@ -545,19 +581,35 @@ private:
             }
             ok = !was_started || start_input();
         }
-        const bool listener = microphone && host_channel_ == InputChannel::Unified05;
-        if (listener != microphone_listener_) {
-            if (listener) {
-                ok = listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00},
-                            [this](proto::ByteSpan bytes, transport::Clock::time_point) { deliver_microphone(bytes); }) &&
-                     ok;
-            } else {
-                std::lock_guard listening(listen_mutex_);
-                stop_listener_locked(parse_uuid(proto::gatt::kInputProHeadset));
-            }
-            microphone_listener_ = listener;
+        if (microphone_listener && !microphone_listener_) {
+            ok = listen(proto::gatt::kInputProHeadset, std::array<std::uint8_t, 2>{0x85, 0x00},
+                        [this](proto::ByteSpan bytes, transport::Clock::time_point) { deliver_microphone(bytes); }) &&
+                 ok;
+            microphone_listener_ = true;
+        }
+        if (imu_listener && !imu_listener_) {
+            ok = listen(proto::gatt::kInputUnified, std::nullopt,
+                        [this](proto::ByteSpan bytes, transport::Clock::time_point at) { deliver_imu(bytes, at); }) &&
+                 ok;
+            imu_listener_ = true;
         }
         return ok;
+    }
+
+    // A report 0x05 notification to the IMU handler, with its report ID.
+    void deliver_imu(proto::ByteSpan bytes, transport::Clock::time_point received_at) {
+        transport::ReportHandler handler;
+        {
+            std::lock_guard lock(imu_mutex_);
+            handler = imu_handler_;
+        }
+        if (!handler) {
+            return;
+        }
+        std::vector<std::uint8_t> report(bytes.size() + 1);
+        report[0] = proto::report_id::kUnified;
+        std::copy(bytes.begin(), bytes.end(), report.begin() + 1);
+        handler(transport::InputReport{proto::ByteSpan(report.data(), report.size()), received_at, false});
     }
 
     // A headset report's audio chunk to the microphone handler.
@@ -699,6 +751,7 @@ private:
     InputChannel input_channel_;  // the subscribed one
     InputChannel host_channel_;   // the report the host selected (0x05 or 0x09)
     bool microphone_listener_ = false;  // headset report listened to besides report 0x05
+    bool imu_listener_ = false;         // report 0x05 listened to besides report 0x09
     BluetoothLEPreferredConnectionParametersRequest low_latency_request_{nullptr};
 
     Characteristic command_{nullptr};
@@ -739,6 +792,9 @@ private:
     transport::MicrophoneHandler microphone_handler_;
     bool microphone_on_ = false;
     bool split_headset_ = false;  // the headset report stands in for report 0x09
+    std::mutex imu_mutex_;        // the fields below, read on WinRT threads
+    transport::ReportHandler imu_handler_;
+    bool imu_on_ = false;
     std::atomic<bool> connected_{false};
     std::atomic<bool> abandoned_{false};
 

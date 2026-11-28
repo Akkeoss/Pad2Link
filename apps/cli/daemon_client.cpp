@@ -51,6 +51,8 @@ int watch(double seconds) {
             std::printf("  daemon not reachable\n");
             continue;
         }
+        std::string error;
+        (void)ipc::request({{"command", "motion"}}, error, 500);  // like the test page: the motion too
         const auto value = [&](const char* key) { return ipc::get(event, key).value_or("-"); };
         const auto buttons = static_cast<std::uint32_t>(std::strtoul(value("buttons").c_str(), nullptr, 16));
         std::string names;
@@ -59,8 +61,13 @@ int watch(double seconds) {
                 names += std::string(" ") + protocol::button_name(bit);
             }
         }
-        std::printf("  %3d/s  %-9s report %s  L (%4s, %4s)  R (%4s, %4s) %s\n", n, value("link").c_str(), value("report").c_str(),
-                    value("lx").c_str(), value("ly").c_str(), value("rx").c_str(), value("ry").c_str(), names.c_str());
+        std::string motion;
+        if (const auto gyro = ipc::get(event, "gyro")) {
+            motion = "  gyro " + *gyro + "  accel " + value("accel");
+        }
+        std::printf("  %3d/s  %-9s report %s  L (%4s, %4s)  R (%4s, %4s)%s %s\n", n, value("link").c_str(),
+                    value("report").c_str(), value("lx").c_str(), value("ly").c_str(), value("rx").c_str(),
+                    value("ry").c_str(), motion.c_str(), names.c_str());
     }
     watcher.stop();
     return 0;
@@ -75,7 +82,7 @@ int cmd_daemon(int argc, char** argv) {
                              "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n"
                              "       pad2link-cli daemon set language auto|fr|en\n"
                              "       pad2link-cli daemon identify|power_off|rumble_test\n"
-                             "       pad2link-cli daemon watch [--seconds N]   (the input states it pushes)\n");
+                             "       pad2link-cli daemon watch [--seconds N]   (the input states it pushes, with the motion)\n");
         return 2;
     };
     if (argc < 3) {

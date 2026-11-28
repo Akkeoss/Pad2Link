@@ -88,12 +88,14 @@ struct BleSession::Impl {
 
     const BleSessionOptions options;
     std::atomic<bool> keep_headset_ready;
+    std::atomic<bool> imu_wanted{false};
     mutable std::mutex mutex;  // status, error, handlers
     BleSessionStatus current;
     std::string error;
     LogHandler log_handler;
     StatusHandler status_handler;
     bridge::Bridge::InputHandler input_handler;
+    bridge::Bridge::InputHandler imu_handler;
     bridge::Bridge* active = nullptr;  // the connected controller's bridge, under `mutex`
     std::uint8_t player_leds = 0x01;
 
@@ -305,6 +307,7 @@ struct BleSession::Impl {
         auto reports_moved = Clock::now();
         std::optional<std::uint8_t> watched_jack;  // published at once when it changes
         bool headset_ready = false;                // what the bridge was last told
+        bool imu = false;                          // what the transport was last told
         auto next_usb_check = Clock::now() + 1s;
         End end = End::Stopped;
         while (true) {
@@ -351,6 +354,21 @@ struct BleSession::Impl {
                 headset_ready = ready;
                 bridge.set_headset_ready(ready);
                 log(ready ? "headset plugged: output kept ready" : "headset output no longer kept ready");
+            }
+            // Over USB the test page reads the IMU from the cable's reports.
+            const bool wanted_imu = imu_wanted && !usb;
+            if (wanted_imu != imu) {
+                imu = wanted_imu;
+                transport::ReportHandler handler;
+                if (imu) {
+                    std::lock_guard lock(mutex);
+                    handler = imu_handler;
+                }
+                if (ble->set_imu(std::move(handler))) {
+                    log(imu ? "IMU: on for the test page" : "IMU: off");
+                } else {
+                    log("IMU: " + ble->last_error());
+                }
             }
             if (reports != watched_reports) {
                 watched_reports = reports;
@@ -442,6 +460,13 @@ void BleSession::on_input(bridge::Bridge::InputHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->input_handler = std::move(handler);
 }
+
+void BleSession::on_imu(bridge::Bridge::InputHandler handler) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->imu_handler = std::move(handler);
+}
+
+void BleSession::set_imu(bool wanted) { impl_->imu_wanted = wanted; }
 
 bool BleSession::identify() {
     std::lock_guard lock(impl_->mutex);
