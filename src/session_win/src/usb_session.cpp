@@ -10,6 +10,7 @@
 
 #include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/motion.hpp"
 #include "pad2link/session_win/usb_presence.hpp"
 #include "pad2link/transport/setup.hpp"
 #include "pad2link/usb_win/usb_transport.hpp"
@@ -54,6 +55,10 @@ struct UsbSession::Impl {
     Clock::time_point last_report{};
     Clock::time_point last_parse{};
     bool changed = false;  // something to publish (set by the report thread)
+    // Report 0x09's motion clock (format 30) and when it last moved: it stops when the controller
+    // switches its IMU off.
+    std::uint16_t motion_tick = 0;
+    Clock::time_point motion_moved{};
 
     std::unique_ptr<transport::Transport> usb;
     std::wstring instance;
@@ -94,6 +99,14 @@ struct UsbSession::Impl {
         if (!report.bytes.empty() && report.bytes[0] != current.report_id) {
             current.report_id = report.bytes[0];
             changed = true;
+        }
+        const auto& b = report.bytes;
+        if (b.size() > 17 && b[0] == proto::report_id::kPro && b[15] == proto::kMotionFormatUsb) {
+            const auto tick = static_cast<std::uint16_t>(b[16] | ((b[17] & 0x0F) << 8));
+            if (tick != motion_tick) {
+                motion_tick = tick;
+                motion_moved = now;
+            }
         }
         if (now - last_parse < 250ms) {
             return;
@@ -163,6 +176,7 @@ struct UsbSession::Impl {
                 current = UsbSessionStatus{};
                 current.plugged = true;
                 last_report = Clock::now();
+                motion_moved = last_report;
             }
             publish();
             if (!start_up()) {
@@ -277,6 +291,7 @@ void UsbSession::run(const std::function<bool()>& stopping) {
     auto& d = *impl_;
     auto next_presence = Clock::now();
     auto next_steam_check = Clock::now() + 2s;
+    auto next_feature_check = Clock::now();
     while (!stopping()) {
         std::this_thread::sleep_for(250ms);
         const auto now = Clock::now();
@@ -304,11 +319,12 @@ void UsbSession::run(const std::function<bool()>& stopping) {
         if (rumble_test) {
             d.test_rumble();
         }
-        bool ready = false, publish = false;
+        bool ready = false, publish = false, motion_stopped = false;
         std::uint8_t report_id = 0;
         {
             std::lock_guard lock(d.mutex);
             ready = now - d.last_report < 1s;
+            motion_stopped = now - d.motion_moved > 1s;
             if (ready != d.current.ready) {
                 d.current.ready = ready;
                 d.changed = true;
@@ -318,6 +334,17 @@ void UsbSession::run(const std::function<bool()>& stopping) {
         }
         if (publish) {
             d.publish();
+        }
+        // The controller switched its IMU and rumble off (when it left Bluetooth after the
+        // start-up): on again, unless Steam holds the controller (it does its own start-up).
+        if (ready && report_id == proto::report_id::kPro && motion_stopped && now >= next_feature_check) {
+            next_feature_check = now + 5s;
+            if (!steam_running() && d.usb->acquire_commands()) {
+                const auto result = transport::enable_usb_features(*d.usb);
+                d.usb->release_commands();
+                d.log("USB: IMU and rumble off, switched on again (" + std::to_string(result.answered) + "/" +
+                      std::to_string(result.sent) + " commands answered)");
+            }
         }
         // Steam leaves report 0x05 behind: once it lets the command interface go, 0x09 again.
         if (now >= next_steam_check) {

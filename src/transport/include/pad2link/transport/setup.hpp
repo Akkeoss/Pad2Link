@@ -48,6 +48,11 @@ struct InitResult {
 // interface and accepts rumble, even once the command interface is released.
 InitResult initialize_usb(Transport& transport, std::uint8_t player_leds);
 
+// The features part of the USB start-up again: feature mask, rumble setup (0A/08), feature mask
+// enabled. Some seconds after the start-up, when it leaves Bluetooth, the controller switches its
+// IMU and rumble off (28/11/2026): report 0x09's motion clock stops and the motors stay still.
+InitResult enable_usb_features(Transport& transport);
+
 // Bluetooth start-up, in the order the console uses after connecting (ndeadly's capture,
 // pairing excluded): 07/01, feature mask 0x2F set, rumble setup (0A/08), feature mask enabled,
 // player LEDs. Input reports flow once their characteristic notifications are enabled.

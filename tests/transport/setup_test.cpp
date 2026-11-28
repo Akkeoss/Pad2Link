@@ -145,6 +145,21 @@ TEST(Setup, InitializeUsbWithoutCommandAccessAnswersNothing) {
     EXPECT_FALSE(result.complete());
 }
 
+TEST(Setup, EnableUsbFeaturesSendsTheFeaturesPartOfTheStartUp) {
+    FakeTransport t;
+    const auto result = transport::enable_usb_features(t);
+    ASSERT_EQ(t.sent.size(), 3u);
+    const std::vector<std::pair<std::uint8_t, std::uint8_t>> expected = {{0x0C, 0x02}, {0x0A, 0x08}, {0x0C, 0x04}};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(t.sent[i][0], expected[i].first) << "command " << i;
+        EXPECT_EQ(t.sent[i][3], expected[i].second) << "command " << i;
+        EXPECT_EQ(t.sent[i][2], 0x00) << "command " << i;  // USB transport byte
+    }
+    EXPECT_EQ(t.sent[0][8], 0x27);  // buttons, sticks, IMU, rumble
+    EXPECT_EQ(t.sent[2][8], 0x27);
+    EXPECT_TRUE(result.complete());
+}
+
 TEST(Setup, InitializeBleFollowsTheConsoleOrder) {
     FakeTransport t;
     const auto result = transport::initialize_ble(t, 0x03);
@@ -266,6 +281,7 @@ TEST(Setup, EverySetupCommandPassesTheSafetyPolicy) {
     load_real_controller(t);
     (void)transport::read_device_info(t);
     (void)transport::initialize_usb(t, 0x01);
+    (void)transport::enable_usb_features(t);
     (void)transport::initialize_ble(t, 0x01);
     (void)transport::select_input_report(t, 0x05);
     ASSERT_FALSE(t.sent.empty());

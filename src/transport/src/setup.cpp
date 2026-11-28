@@ -125,6 +125,21 @@ InitResult initialize_usb(Transport& transport, std::uint8_t player_leds) {
     return result;
 }
 
+InitResult enable_usb_features(Transport& transport) {
+    InitResult result;
+    for (const auto& command : proto::make_usb_init_sequence()) {
+        const bool features = command.ok() && (command.bytes[0] == proto::cmd::kFeatureSelect ||
+                                               (command.bytes[0] == proto::cmd::kVibration && command.bytes[3] == 0x08));
+        if (features) {
+            ++result.sent;
+            if (exchange(transport, command)) {
+                ++result.answered;
+            }
+        }
+    }
+    return result;
+}
+
 InitResult initialize_ble(Transport& transport, std::uint8_t player_leds) {
     constexpr auto bt = proto::Transport::Bluetooth;
     InitResult result;
