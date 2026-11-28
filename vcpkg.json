@@ -9,10 +9,8 @@
     "gtest",
     { "name": "cppwinrt", "platform": "windows" },
     { "name": "imgui", "features": [ "dx11-binding", "win32-binding" ], "platform": "windows" },
-    { "name": "implot", "platform": "windows" },
     { "name": "nanosvg", "platform": "windows" },
     { "name": "opus", "platform": "windows" },
-    { "name": "spdlog", "platform": "windows" },
     { "name": "tomlplusplus", "platform": "windows" }
   ]
 }
