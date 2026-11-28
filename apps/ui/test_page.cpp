@@ -115,7 +115,10 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
     constexpr int kRows = 4;
     const float row_height = 32 * s, row_gap = 6 * s, button_height = 40 * s;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float below = 12 * s + button_height + 16 * s + kRows * (row_height + row_gap);
+    const float rows_height = kRows * (row_height + row_gap) - row_gap;
+    // Everything under the drawing, ImGui's spacing after the drawing and the buttons included:
+    // a pixel short and the page scrolls whatever the window's size.
+    const float below = 12 * s + button_height + 16 * s + rows_height + 2 * ImGui::GetStyle().ItemSpacing.y;
     const ImVec2 natural = view.size();
     const float width = std::max(100.0f, std::min(avail.x, (avail.y - below) * natural.x / natural.y));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -197,7 +200,7 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
                 ImVec2(column, row_height), r.name, r.value, r.lit, s);
         }
     }
-    ImGui::Dummy(ImVec2(avail.x, kRows * (row_height + row_gap)));
+    ImGui::Dummy(ImVec2(avail.x, rows_height));
 }
 
 }  // namespace pad2link::ui
