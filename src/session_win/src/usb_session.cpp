@@ -50,6 +50,7 @@ struct UsbSession::Impl {
     StatusHandler status_handler;
     InputHandler input_handler;  // set before run()
     bool identify_request = false;
+    bool rumble_test_request = false;
     Clock::time_point last_report{};
     Clock::time_point last_parse{};
     bool changed = false;  // something to publish (set by the report thread)
@@ -200,6 +201,22 @@ struct UsbSession::Impl {
         log(leds ? "identify: LEDs blinked, three buzzes" : "identify: three buzzes (the command interface is busy: no LEDs)");
     }
 
+    // Each motor alone for 0.4 s, left first (over the shared HID interface).
+    void test_rumble() {
+        proto::HdRumble on;
+        on.high_amp = on.low_amp = proto::scale_rumble_amplitude(0x8000);
+        const proto::HdRumble off;
+        for (const bool left : {true, false}) {
+            for (int t = 0; t < 40; ++t) {
+                usb->rumble(left ? on : off, left ? off : on);
+                std::this_thread::sleep_for(10ms);
+            }
+            usb->rumble(off, off);
+            std::this_thread::sleep_for(250ms);
+        }
+        log("rumble test: left motor, then right motor");
+    }
+
     void close() {
         if (usb) {
             usb->stop();
@@ -231,6 +248,15 @@ void UsbSession::on_log(LogHandler handler) {
 void UsbSession::on_status(StatusHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->status_handler = std::move(handler);
+}
+
+bool UsbSession::test_rumble() {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->current.plugged) {
+        return false;
+    }
+    impl_->rumble_test_request = true;
+    return true;
 }
 
 bool UsbSession::identify() {
@@ -266,13 +292,17 @@ void UsbSession::run(const std::function<bool()>& stopping) {
         if (!d.usb) {
             continue;
         }
-        bool identify = false;
+        bool identify = false, rumble_test = false;
         {
             std::lock_guard lock(d.mutex);
             identify = std::exchange(d.identify_request, false);
+            rumble_test = std::exchange(d.rumble_test_request, false);
         }
         if (identify) {
             d.identify();
+        }
+        if (rumble_test) {
+            d.test_rumble();
         }
         bool ready = false, publish = false;
         std::uint8_t report_id = 0;

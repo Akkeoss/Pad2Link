@@ -67,6 +67,8 @@ public:
     bool identify();
     // 06/02 to the connected controller (Bridge::power_off). False when none is connected.
     bool power_off();
+    // Each motor in turn (Bridge::test_rumble). False when none is connected.
+    bool test_rumble();
     // On every state change and every 2 s while connected, on run()'s thread.
     void on_status(StatusHandler handler);
 

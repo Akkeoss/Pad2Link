@@ -452,6 +452,15 @@ bool BleSession::identify() {
     return true;
 }
 
+bool BleSession::test_rumble() {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->active == nullptr) {
+        return false;
+    }
+    impl_->active->test_rumble();
+    return true;
+}
+
 bool BleSession::power_off() {
     std::lock_guard lock(impl_->mutex);
     if (impl_->active == nullptr) {

@@ -24,6 +24,10 @@ struct Strings {
     const char* no_daemon;
     const char* waiting;   // the daemon runs, no controller yet
     const char* no_input;  // connected, no input states (an older daemon?)
+    const char* rate;      // "~125 Hz", then the jitter
+    const char* jitter;
+    const char* test_rumble;
+    const char* test_rumble_text;
     // Controller
     const char* info_link;
     const char* info_address;
@@ -88,6 +92,10 @@ inline const Strings kFrench{
     "Pad2Link ne tourne pas en arrière-plan : lance-le (icône de la zone de notification).",
     "En attente de la manette : appuie sur un bouton.",
     "Les entrées n'arrivent pas : redémarre Pad2Link.",
+    "Fréquence",
+    "gigue",
+    "Tester les vibrations",
+    "Le moteur gauche vibre, puis le droit.",
     "Connexion",
     "Adresse Bluetooth",
     "Firmware",
@@ -162,6 +170,10 @@ inline const Strings kEnglish{
     "Pad2Link is not running in the background: start it (notification area icon).",
     "Waiting for the controller: press a button.",
     "No input arrives: restart Pad2Link.",
+    "Rate",
+    "jitter",
+    "Test the rumble",
+    "The left motor vibrates, then the right one.",
     "Connection",
     "Bluetooth address",
     "Firmware",

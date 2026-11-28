@@ -16,12 +16,15 @@
 //                        stick_l_source / stick_r_source (factory|user)
 //   command=identify  -> ok: the controller blinks its LEDs and vibrates three times
 //   command=power_off -> ok: 06/02 sent (Bluetooth only)
+//   command=rumble_test -> ok: the left motor, then the right one
 //   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows, language
 //                        (auto|fr|en: the window's and the icon's)
 //   command=set, name=<a settings key>, value=0|1 (language: auto|fr|en) -> the new settings
 //   command=watch     -> ok=1, then the daemon pushes "event" messages until the client leaves:
 //                        event=input: link (bluetooth|usb), report (05|09), buttons (hex, the
-//                        protocol's button bits), lx ly rx ry (raw 12-bit stick values), t (ms)
+//                        protocol's button bits), lx ly rx ry (raw 12-bit stick values), hz and
+//                        jitter_ms (the reports' rate and interval spread, over the last second),
+//                        t (ms)
 // Unknown keys are ignored, so that both sides can add some.
 #pragma once
 

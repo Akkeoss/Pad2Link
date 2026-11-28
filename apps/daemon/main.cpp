@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -509,10 +510,46 @@ ipc::Message status_reply() {
 // latest wins. On the transport threads (Bluetooth bridge, USB HID reader).
 std::atomic<long long> last_input_ms{0};
 
+// The controller's report rate and the jitter of its intervals, over one-second windows.
+struct InputRate {
+    std::mutex mutex;
+    pad2link::transport::Clock::time_point window{}, last{};
+    int count = 0;
+    double sum = 0, sum2 = 0;  // intervals, ms
+    double hz = 0, jitter_ms = 0;
+} input_rate;
+
+void count_input(pad2link::transport::Clock::time_point received) {
+    auto& r = input_rate;
+    std::lock_guard lock(r.mutex);
+    if (r.last.time_since_epoch().count() != 0) {
+        const double dt = std::chrono::duration<double, std::milli>(received - r.last).count();
+        if (dt < 1000) {  // not across a reconnection
+            r.sum += dt;
+            r.sum2 += dt * dt;
+            ++r.count;
+        }
+    }
+    r.last = received;
+    if (r.window.time_since_epoch().count() == 0) {
+        r.window = received;
+    }
+    const double elapsed = std::chrono::duration<double>(received - r.window).count();
+    if (elapsed >= 1.0) {
+        r.hz = r.count / elapsed;
+        const double mean = r.count != 0 ? r.sum / r.count : 0;
+        r.jitter_ms = r.count != 0 ? std::sqrt(std::max(0.0, r.sum2 / r.count - mean * mean)) : 0;
+        r.window = received;
+        r.count = 0;
+        r.sum = r.sum2 = 0;
+    }
+}
+
 void publish_input(const char* link, const pad2link::transport::InputReport& report) {
     if (report.headset || !app.ipc.has_watchers()) {
         return;
     }
+    count_input(report.received);
     const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(report.received.time_since_epoch()).count();
     auto last = last_input_ms.load();
     if (ms - last < 8 || !last_input_ms.compare_exchange_strong(last, ms)) {
@@ -522,9 +559,14 @@ void publish_input(const char* link, const pad2link::transport::InputReport& rep
     if (!state) {
         return;
     }
-    char id[4], buttons[12];
+    char id[4], buttons[12], hz[16], jitter[16];
     std::snprintf(id, sizeof(id), "%02X", state->report_id);
     std::snprintf(buttons, sizeof(buttons), "%06X", state->buttons);
+    {
+        std::lock_guard lock(input_rate.mutex);
+        std::snprintf(hz, sizeof(hz), "%.0f", input_rate.hz);
+        std::snprintf(jitter, sizeof(jitter), "%.2f", input_rate.jitter_ms);
+    }
     app.ipc.publish({{"event", "input"},
                      {"link", link},
                      {"report", id},
@@ -533,6 +575,8 @@ void publish_input(const char* link, const pad2link::transport::InputReport& rep
                      {"ly", std::to_string(state->left.y)},
                      {"rx", std::to_string(state->right.x)},
                      {"ry", std::to_string(state->right.y)},
+                     {"hz", hz},
+                     {"jitter_ms", jitter},
                      {"t", std::to_string(ms)}});
 }
 
@@ -545,6 +589,13 @@ ipc::Message answer(const ipc::Message& request) {
         const auto v = current_view();
         const bool ok = v.link == View::Link::Usb       ? app.usb_session->identify()
                         : v.link == View::Link::Bluetooth ? app.session->identify()
+                                                          : false;
+        return ok ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", "no controller connected"}};
+    }
+    if (command == "rumble_test") {
+        const auto v = current_view();
+        const bool ok = v.link == View::Link::Usb       ? app.usb_session->test_rumble()
+                        : v.link == View::Link::Bluetooth ? app.session->test_rumble()
                                                           : false;
         return ok ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", "no controller connected"}};
     }

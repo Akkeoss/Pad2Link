@@ -64,11 +64,22 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
         ImGui::SameLine(0, 18 * s);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", battery);
     }
+    if (input.fresh && input.hz > 0) {  // the reports' rate and regularity
+        char rate[64];
+        std::snprintf(rate, sizeof(rate), "%s ~%.0f Hz, %s %.1f ms", t.rate, static_cast<double>(input.hz), t.jitter,
+                      static_cast<double>(input.jitter_ms));
+        std::string text = rate;
+        if (c.french) {
+            std::replace(text.begin(), text.end(), '.', ',');
+        }
+        ImGui::SameLine(0, 18 * s);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", text.c_str());
+    }
     ImGui::Spacing();
 
     // The drawing, as large as the window allows above the chips and values.
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float below = 150 * s;
+    const float below = 200 * s;  // the chips, the values, the rumble button
     const ImVec2 natural = view.size();
     const float width = std::max(100.0f, std::min(avail.x, (avail.y - below) * natural.x / natural.y));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -127,7 +138,22 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
         ImGui::Spacing();
         ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", hint);
+        return;
     }
+
+    // Test the rumble: each motor in turn.
+    ImGui::Dummy(ImVec2(0, 10 * s));
+    ImGui::SetCursorScreenPos(ImVec2(groups_left, ImGui::GetCursorScreenPos().y));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
+    if (ImGui::Button(t.test_rumble)) {
+        c.link.send("rumble_test");
+    }
+    ImGui::PopStyleColor(3);
+    ImGui::SameLine(0, 14 * s);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.test_rumble_text);
 }
 
 }  // namespace pad2link::ui

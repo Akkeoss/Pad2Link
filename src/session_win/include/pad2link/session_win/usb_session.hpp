@@ -59,6 +59,8 @@ public:
     // The plugged controller blinks and vibrates, on run()'s thread (the LEDs only when the command
     // interface is free). False when none is plugged.
     bool identify();
+    // The left motor, then the right one, on run()'s thread. False when none is plugged.
+    bool test_rumble();
 
     // Blocks until `stopping()` is true (polled every 250 ms).
     void run(const std::function<bool()>& stopping);

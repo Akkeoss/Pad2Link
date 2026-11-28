@@ -54,6 +54,8 @@ void DaemonLink::start() {
         s.ly = raw_axis(event, "ly");
         s.rx = raw_axis(event, "rx");
         s.ry = raw_axis(event, "ry");
+        s.hz = std::strtof(ipc::get(event, "hz").value_or("0").c_str(), nullptr);
+        s.jitter_ms = std::strtof(ipc::get(event, "jitter_ms").value_or("0").c_str(), nullptr);
         std::lock_guard lock(mutex_);
         input_ = s;
         input_time_ = Clock::now();

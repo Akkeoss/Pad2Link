@@ -22,6 +22,7 @@ struct InputSnapshot {
     std::string link;    // "bluetooth" or "usb"
     std::uint32_t buttons = 0;
     std::uint16_t lx = 2048, ly = 2048, rx = 2048, ry = 2048;  // raw 12-bit
+    float hz = 0, jitter_ms = 0;  // the controller's report rate, over the last second
 };
 
 struct StatusSnapshot {

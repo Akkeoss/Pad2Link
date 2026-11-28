@@ -78,6 +78,7 @@ struct Bridge::Impl {
     std::optional<bool> usb_audio_request;  // newest wins (set_usb_audio)
     std::optional<std::uint8_t> identify_request;  // the player LEDs to come back to
     bool power_off_request = false;
+    bool rumble_test_request = false;
     bool usb_audio = false;                 // command thread only
     MicrophoneHandler microphone_handler;
     proto::MicAssembler assembler;  // transport thread, reset before each start
@@ -407,7 +408,8 @@ struct Bridge::Impl {
         while (running) {
             wake.wait(lock, [this] {
                 return !running || !commands.empty() || headset_request.has_value() || microphone_request.has_value() ||
-                       usb_audio_request.has_value() || identify_request.has_value() || power_off_request;
+                       usb_audio_request.has_value() || identify_request.has_value() || power_off_request ||
+                       rumble_test_request;
             });
             while (running && !commands.empty()) {
                 Bytes command = std::move(commands.front());
@@ -444,6 +446,12 @@ struct Bridge::Impl {
                 apply_identify(leds);
                 lock.lock();
             }
+            if (running && rumble_test_request) {
+                rumble_test_request = false;
+                lock.unlock();
+                apply_rumble_test();
+                lock.lock();
+            }
             if (running && power_off_request) {
                 power_off_request = false;
                 lock.unlock();
@@ -455,6 +463,22 @@ struct Bridge::Impl {
                 lock.lock();
             }
         }
+    }
+
+    // Each motor alone for 0.4 s, left first.
+    void apply_rumble_test() {
+        proto::HdRumble on;
+        on.high_amp = on.low_amp = proto::scale_rumble_amplitude(0x8000);
+        const proto::HdRumble off;
+        for (const bool left : {true, false}) {
+            for (int t = 0; t < 40 && controller.connected(); ++t) {  // the controller wants it refreshed
+                controller.rumble(left ? on : off, left ? off : on);
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            controller.rumble(off, off);
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+        log("rumble test: left motor, then right motor");
     }
 
     // LEDs all on and a buzz, then off, three times; the player LEDs back.
@@ -608,6 +632,14 @@ void Bridge::identify(std::uint8_t player_leds) {
     {
         std::lock_guard lock(impl_->mutex);
         impl_->identify_request = player_leds;
+    }
+    impl_->wake.notify_all();
+}
+
+void Bridge::test_rumble() {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->rumble_test_request = true;
     }
     impl_->wake.notify_all();
 }
