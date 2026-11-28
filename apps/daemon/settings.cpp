@@ -50,6 +50,8 @@ Settings load_settings(const fs::path& file) {
         const auto table = toml::parse_file(file.native());
         settings.auto_audio_switch = table["audio"]["auto_switch"].value_or(settings.auto_audio_switch);
         settings.keep_headset_ready = table["audio"]["keep_headset_ready"].value_or(settings.keep_headset_ready);
+        settings.auto_update = table["updates"]["automatic"].value_or(settings.auto_update);
+        settings.dismissed_update = table["updates"]["dismissed"].value_or(settings.dismissed_update);
         const std::string language = table["general"]["language"].value_or(settings.language);
         if (valid_language(language)) {
             settings.language = language;
@@ -80,6 +82,7 @@ bool save_settings(const fs::path& file, const Settings& settings) {
         {"audio", toml::table{{"auto_switch", settings.auto_audio_switch},
                               {"keep_headset_ready", settings.keep_headset_ready},
                               {"previous_devices", devices}}},
+        {"updates", toml::table{{"automatic", settings.auto_update}, {"dismissed", settings.dismissed_update}}},
     };
     std::ofstream out(file, std::ios::trunc);
     out << "# Pad2Link settings (also changed from the notification area icon)\n" << table << "\n";

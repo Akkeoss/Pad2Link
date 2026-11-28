@@ -25,6 +25,9 @@ void draw_preferences_page(PageContext& c);
 // commands, the microphone; copied for a problem report.
 void draw_diagnostic_page(PageContext& c);
 
+// The update dialog, over any page, when the daemon found a newer release (not put off).
+void draw_update_dialog(PageContext& c);
+
 // The daemon's log folder in Explorer (%LOCALAPPDATA%\Pad2Link\logs).
 void open_log_folder();
 

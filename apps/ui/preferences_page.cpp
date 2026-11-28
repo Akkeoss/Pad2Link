@@ -86,14 +86,16 @@ void draw_preferences_page(PageContext& c) {
     ImGui::EndDisabled();
     ImGui::PopStyleColor(7);
     ImGui::Dummy(ImVec2(0, 22 * s));
-    static bool open[3] = {};
+    static bool open[4] = {};
     const Option options[] = {
         {"auto_audio_switch", t.audio_title, t.audio_text, t.audio_details},
         {"keep_headset_ready", t.ready_title, t.ready_text, t.ready_details},
         {"start_with_windows", t.autostart_title, t.autostart_text, nullptr},
+        {"auto_update", t.auto_update_title, t.auto_update_text, nullptr},
     };
-    const bool values[] = {settings.auto_audio_switch, settings.keep_headset_ready, settings.start_with_windows};
-    for (int i = 0; i < 3; ++i) {
+    const bool values[] = {settings.auto_audio_switch, settings.keep_headset_ready, settings.start_with_windows,
+                           settings.auto_update};
+    for (int i = 0; i < 4; ++i) {
         const auto& option = options[i];
         ImGui::PushID(option.key);
         const float row = ImGui::GetCursorPosY();

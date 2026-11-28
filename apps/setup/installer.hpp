@@ -18,6 +18,8 @@ namespace fs = std::filesystem;
 [[nodiscard]] std::optional<std::string> installed_version();
 [[nodiscard]] bool autostart_enabled(const fs::path& dir);
 
+// Whether Pad2Link's window is open (then opened again once replaced).
+[[nodiscard]] bool window_open();
 // Pad2Link's daemon and window asked to close, then ended if they do not within 15 s.
 void stop_pad2link();
 
@@ -26,7 +28,8 @@ bool extract_payload(const fs::path& dir, std::string& error);
 bool create_shortcut(const fs::path& dir, std::string& error);
 bool register_uninstall(const fs::path& dir, std::string& error);
 void set_autostart(const fs::path& dir, bool on);
-bool launch_pad2link(const fs::path& dir);
+// The daemon (its icon by the clock), then the window when `window`.
+bool launch_pad2link(const fs::path& dir, bool window);
 
 [[nodiscard]] bool usbip_installed();
 [[nodiscard]] bool usbip_embedded();

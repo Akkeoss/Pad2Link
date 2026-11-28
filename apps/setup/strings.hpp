@@ -6,6 +6,7 @@ namespace pad2link::setup {
 struct Text {
     const wchar_t* title_install;
     const wchar_t* title_uninstall;
+    const wchar_t* title_update;
     const char* tagline;
     const char* install;
     const char* update;
@@ -23,6 +24,8 @@ struct Text {
     const char* step_usbip_present;
     const char* step_usbip_missing;
     const char* step_launch;
+    const char* updating;
+    const char* step_update_files;
     const char* cancel;
     const char* close;
     const char* failed;  // followed by the reason
@@ -47,6 +50,7 @@ struct Text {
 inline const Text kFrench{
     L"Installer Pad2Link",
     L"Désinstaller Pad2Link",
+    L"Mise à jour de Pad2Link",
     "La manette Pro de la Switch 2 sur Windows, en Bluetooth comme en USB.",
     "Installer",
     "Mettre à jour",
@@ -64,6 +68,8 @@ inline const Text kFrench{
     "usbip-win2 déjà installé",
     "usbip-win2 non installé : le Bluetooth en a besoin (github.com/vadimgrn/usbip-win2)",
     "Lancement de Pad2Link",
+    "Mise à jour de Pad2Link",
+    "Fichiers mis à jour",
     "Annuler",
     "Fermer",
     "L'installation n'a pas abouti : ",
@@ -90,6 +96,7 @@ inline const Text kFrench{
 inline const Text kEnglish{
     L"Pad2Link Setup",
     L"Uninstall Pad2Link",
+    L"Pad2Link update",
     "The Switch 2 Pro Controller on Windows, over Bluetooth or USB.",
     "Install",
     "Update",
@@ -107,6 +114,8 @@ inline const Text kEnglish{
     "usbip-win2 already installed",
     "usbip-win2 not installed: Bluetooth needs it (github.com/vadimgrn/usbip-win2)",
     "Starting Pad2Link",
+    "Updating Pad2Link",
+    "Files updated",
     "Cancel",
     "Close",
     "Setup did not complete: ",

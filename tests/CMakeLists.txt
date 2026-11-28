@@ -45,6 +45,14 @@ pad2link_set_warnings(pad2link_bridge_tests)
 
 gtest_discover_tests(pad2link_bridge_tests DISCOVERY_MODE PRE_TEST)
 
+add_executable(pad2link_update_tests
+    update/version_test.cpp
+)
+target_link_libraries(pad2link_update_tests PRIVATE pad2link::update GTest::gtest GTest::gtest_main)
+pad2link_set_warnings(pad2link_update_tests)
+
+gtest_discover_tests(pad2link_update_tests DISCOVERY_MODE PRE_TEST)
+
 add_executable(pad2link_ipc_tests
     ipc/message_test.cpp
 )

@@ -80,11 +80,12 @@ int cmd_daemon(int argc, char** argv) {
         std::fprintf(stderr, "Usage: pad2link-cli daemon status\n"
                              "       pad2link-cli daemon diagnostic\n"
                              "       pad2link-cli daemon settings\n"
-                             "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n"
+                             "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows|auto_update 0|1\n"
                              "       pad2link-cli daemon set language auto|fr|en\n"
                              "       pad2link-cli daemon identify|power_off|rumble_test\n"
                              "       pad2link-cli daemon pair [--force]|pair_cancel   (Nintendo pairing with this PC)\n"
                              "       pad2link-cli daemon fast_link|fast_link_off   (administrator prompt, then restart)\n"
+                             "       pad2link-cli daemon update_check|update_install   (online updates)\n"
                              "       pad2link-cli daemon watch [--seconds N]   (the input states it pushes, with the motion)\n");
         return 2;
     };
@@ -99,7 +100,7 @@ int cmd_daemon(int argc, char** argv) {
     ipc::Message request;
     if ((what == "status" || what == "settings" || what == "diagnostic" || what == "identify" || what == "power_off" ||
          what == "rumble_test" || what == "pair" || what == "pair_cancel" || what == "fast_link" ||
-         what == "fast_link_off") &&
+         what == "fast_link_off" || what == "update_check" || what == "update_install") &&
         argc == 3) {
         request = {{"command", std::string(what)}};
     } else if (what == "pair" && argc == 4 && std::string_view(argv[3]) == "--force") {

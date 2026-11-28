@@ -23,6 +23,9 @@ struct Strings {
     const wchar_t* menu_headset_ready;
     const wchar_t* menu_logs;
     const wchar_t* menu_quit;
+    const wchar_t* update_title;
+    const wchar_t* update_text;  // followed by the version, then update_text_end
+    const wchar_t* update_text_end;
 };
 
 inline const Strings kFrench{
@@ -45,6 +48,9 @@ inline const Strings kFrench{
     L"Garder la sortie casque prête (son instantané)",
     L"Ouvrir le dossier des journaux",
     L"Quitter Pad2Link",
+    L"Mise à jour de Pad2Link",
+    L"La version ",
+    L" est disponible : clique pour la voir.",
 };
 
 inline const Strings kEnglish{
@@ -67,6 +73,9 @@ inline const Strings kEnglish{
     L"Keep the headset output ready (instant sound)",
     L"Open the log folder",
     L"Quit Pad2Link",
+    L"Pad2Link update",
+    L"Version ",
+    L" is available: click to see it.",
 };
 
 }  // namespace pad2link::daemon

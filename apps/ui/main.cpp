@@ -122,6 +122,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 break;
         }
         ImGui::EndChild();
+        ui::draw_update_dialog(context);
         return true;
     });
 

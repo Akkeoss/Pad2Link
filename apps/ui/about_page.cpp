@@ -100,6 +100,34 @@ void draw_about_page(PageContext& c) {
     page_title(c, "Pad2Link");
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "Version %s", kVersion);
     ImGui::EndGroup();
+    // Online updates: what the daemon knows, and a check on request.
+    if (kRepositoryUrl[0] != '\0') {
+        const auto status = c.link.status();
+        ImGui::SetCursorScreenPos(ImVec2(at.x + icon + 18 * s, ImGui::GetCursorScreenPos().y + 2 * s));
+        ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(kLit));
+        if (status.update == "available" || status.update == "failed") {
+            const std::string version = !status.update_version.empty() && status.update_version[0] == 'v'
+                                            ? status.update_version.substr(1)
+                                            : status.update_version;
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kText), "%s%s%s.", t.update_title, version.c_str(),
+                               t.update_title_end);
+            ImGui::SameLine(0, 12 * s);
+            if (ImGui::TextLink(t.update_now)) {
+                c.link.send("update_install");
+            }
+        } else if (status.update == "downloading" || status.update == "ready") {
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s%d %%", t.update_downloading, status.update_progress);
+        } else if (status.update == "checking") {
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.checking_updates);
+        } else {
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.up_to_date);
+            ImGui::SameLine(0, 12 * s);
+            if (ImGui::TextLink(t.check_updates)) {
+                c.link.send("update_check");
+            }
+        }
+        ImGui::PopStyleColor();
+    }
     ImGui::SetCursorScreenPos(ImVec2(at.x, std::max(ImGui::GetCursorScreenPos().y, at.y + icon) + 14 * s));
 
     const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);

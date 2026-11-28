@@ -52,10 +52,20 @@ en lui envoyant du silence. Les sons partent alors immédiatement, sans début c
 
 ## Démarrer avec Windows
 
-*Désactivée par défaut.*
+*Activé par défaut à l'installation (case de l'installeur).*
 
 Pad2Link se lance à l'ouverture de ta session Windows. La manette est alors prête dès que tu
 appuies sur un bouton. Pas besoin de droits administrateur : le réglage est propre à ton compte.
+
+## Installer les mises à jour automatiquement
+
+*Désactivé par défaut.*
+
+Pad2Link regarde au démarrage, puis une fois par jour, si une nouvelle version est publiée sur
+GitHub : une simple requête, sans rien envoyer sur toi. Désactivé, une notification l'annonce et
+la fenêtre propose **Mettre à jour** ou **Plus tard**. Activé, Pad2Link l'installe seul : il
+vérifie le téléchargement (SHA-256), se ferme, se met à jour et redémarre en quelques secondes,
+sans invite administrateur. La même case figure dans la fenêtre de mise à jour.
 
 ## Ouvrir le dossier des journaux
 

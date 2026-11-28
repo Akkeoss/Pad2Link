@@ -121,6 +121,8 @@ struct Strings {
     const char* ready_details;
     const char* autostart_title;
     const char* autostart_text;
+    const char* auto_update_title;
+    const char* auto_update_text;
     const char* logs_title;
     const char* logs_text;
     const char* logs_button;
@@ -165,6 +167,24 @@ struct Strings {
     const char* diag_steam_closed;
     const char* copy_diagnostic;
     const char* diag_text;
+    // Online updates (the dialog, the About page)
+    const char* update_title;      // "Pad2Link " + version + update_title_end
+    const char* update_title_end;
+    const char* update_have;       // + the running version + " · " + megabytes + update_size
+    const char* update_size;
+    const char* update_news;
+    const char* update_github;
+    const char* update_auto;
+    const char* update_now;
+    const char* update_later;
+    const char* update_note;
+    const char* update_downloading;  // followed by the percentage
+    const char* update_installing;
+    const char* update_failed;       // followed by the reason
+    const char* update_retry;
+    const char* up_to_date;
+    const char* check_updates;
+    const char* checking_updates;
 };
 
 inline const Strings kFrench{
@@ -296,6 +316,9 @@ inline const Strings kFrench{
     "Démarrer avec Windows",
     "Pad2Link se lance à l'ouverture de ta session : la manette est prête dès que tu appuies sur un bouton. Pas "
     "besoin de droits administrateur, le réglage est propre à ton compte.",
+    "Installer les mises à jour automatiquement",
+    "Pad2Link regarde une fois par jour les nouvelles versions sur GitHub, sans rien envoyer sur toi. Activé, il "
+    "les installe seul et redémarre en quelques secondes ; désactivé, il te les propose.",
     "Journaux",
     "Pad2Link y note ce qu'il fait : connexions, batterie faible, bascules audio, erreurs. Utile pour signaler un "
     "problème. Rien n'est envoyé.",
@@ -340,6 +363,23 @@ inline const Strings kFrench{
     "fermé",
     "Copier le diagnostic",
     "À joindre à un signalement de problème, avec le journal.",
+    "Pad2Link ",
+    " est disponible",
+    "Tu as la ",
+    " Mo à télécharger depuis GitHub",
+    "NOUVEAUTÉS",
+    "Voir sur GitHub",
+    "Installer les mises à jour automatiquement",
+    "Mettre à jour",
+    "Plus tard",
+    "Sans invite administrateur : Pad2Link se ferme, se met à jour et redémarre en quelques secondes.",
+    "Téléchargement… ",
+    "Installation : Pad2Link se ferme, puis redémarre.",
+    "La mise à jour a échoué : ",
+    "Réessayer",
+    "Pad2Link est à jour.",
+    "Rechercher une mise à jour",
+    "Recherche d'une mise à jour…",
 };
 
 inline const Strings kEnglish{
@@ -472,6 +512,9 @@ inline const Strings kEnglish{
     "Start with Windows",
     "Pad2Link starts when you sign in, so the controller is ready as soon as you press a button. No "
     "administrator rights needed: the setting belongs to your account.",
+    "Install updates automatically",
+    "Once a day, Pad2Link looks for new releases on GitHub, sending nothing about you. On, it installs them by "
+    "itself and starts again within seconds; off, it offers them to you.",
     "Logs",
     "Pad2Link records what it does there: connections, low battery, audio switches, errors. Useful when reporting "
     "a problem. Nothing is sent anywhere.",
@@ -516,6 +559,23 @@ inline const Strings kEnglish{
     "not running",
     "Copy the diagnostics",
     "To attach to a problem report, with the log.",
+    "Pad2Link ",
+    " is available",
+    "You have ",
+    " MB to download from GitHub",
+    "WHAT'S NEW",
+    "See on GitHub",
+    "Install updates automatically",
+    "Update",
+    "Later",
+    "No administrator prompt: Pad2Link closes, updates and starts again in a few seconds.",
+    "Downloading… ",
+    "Installing: Pad2Link closes, then starts again.",
+    "The update failed: ",
+    "Try again",
+    "Pad2Link is up to date.",
+    "Check for updates",
+    "Checking for updates…",
 };
 
 }  // namespace pad2link::ui

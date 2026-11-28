@@ -4,8 +4,10 @@
 // carry "command"; replies carry "ok" (1 or 0) and, when 0, "error". Portable, no OS headers.
 //
 // Requests (flags are 0 or 1):
-//   command=status    -> version, pairing (idle|waiting|done|failed|expired), link
-//                        (none|bluetooth|usb);
+//   command=status    -> version, pairing (idle|waiting|done|failed|expired), update (none|checking|
+//                        available|downloading|ready|failed) with update_version, update_notes,
+//                        update_page, update_size, update_dismissed, update_progress (percent),
+//                        update_error when they apply; link (none|bluetooth|usb);
 //                        no link: state (starting|scanning|stopped);
 //                        a link: battery (percent, when known) and charging, jack
 //                        (none|headphones|headset, when known), audio_switched (Windows' default
@@ -21,13 +23,15 @@
 //   command=pair      -> ok: Nintendo pairing with this PC, at once for the connected controller,
 //                        or the next one in SYNC mode within 3 minutes (not over USB)
 //   command=pair_cancel -> ok
+//   command=update_check | update_install | update_dismiss -> ok: look for a newer release now,
+//                        download and run its setup (--update), or put it off ("Later")
 //   command=fast_link | fast_link_off -> ok: the fast link written or removed by pad2link-fastlink,
 //                        after Windows' elevation prompt (see session_win/fast_link.hpp)
 //   command=identify  -> ok: the controller blinks its LEDs and vibrates three times
 //   command=power_off -> ok: 06/02 sent (Bluetooth only)
 //   command=rumble_test -> ok: the left motor, then the right one
-//   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows, language
-//                        (auto|fr|en: the window's and the icon's)
+//   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows, auto_update,
+//                        language (auto|fr|en: the window's and the icon's)
 //   command=set, name=<a settings key>, value=0|1 (language: auto|fr|en) -> the new settings
 //   command=watch     -> ok=1, then the daemon pushes "event" messages until the client leaves:
 //                        event=input: link (bluetooth|usb), report (05|09), buttons (hex, the

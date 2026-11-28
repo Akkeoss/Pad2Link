@@ -134,6 +134,14 @@ void DaemonLink::refresh() {
             s.pairing = ipc::get(*reply, "pairing").value_or("idle");
             s.fast_link = ipc::get(*reply, "fast_link").value_or("");
             s.fast_link_result = ipc::get(*reply, "fast_link_result").value_or("");
+            s.update = ipc::get(*reply, "update").value_or("none");
+            s.update_version = ipc::get(*reply, "update_version").value_or("");
+            s.update_notes = ipc::get(*reply, "update_notes").value_or("");
+            s.update_page = ipc::get(*reply, "update_page").value_or("");
+            s.update_error = ipc::get(*reply, "update_error").value_or("");
+            s.update_size = std::strtoull(ipc::get(*reply, "update_size").value_or("0").c_str(), nullptr, 10);
+            s.update_progress = std::atoi(ipc::get(*reply, "update_progress").value_or("0").c_str());
+            s.update_dismissed = ipc::get(*reply, "update_dismissed") == "1";
             s.state = ipc::get(*reply, "state").value_or("");
             if (const auto battery = ipc::get(*reply, "battery")) {
                 s.battery = std::atoi(battery->c_str());
@@ -177,6 +185,7 @@ void DaemonLink::refresh() {
         s.keep_headset_ready = ipc::get(*reply, "keep_headset_ready") == "1";
         s.start_with_windows = ipc::get(*reply, "start_with_windows") == "1";
         s.language = ipc::get(*reply, "language").value_or("auto");
+        s.auto_update = ipc::get(*reply, "auto_update") == "1";
     }
     std::lock_guard lock(mutex_);
     if (pending_.empty()) {  // a change waiting to be sent stays as shown
@@ -197,6 +206,8 @@ void DaemonLink::set_setting(const std::string& name, bool on) {
         settings_.keep_headset_ready = on;
     } else if (name == "start_with_windows") {
         settings_.start_with_windows = on;
+    } else if (name == "auto_update") {
+        settings_.auto_update = on;
     }
     pending_.push_back({{"command", "set"}, {"name", name}, {"value", on ? "1" : "0"}});
 }

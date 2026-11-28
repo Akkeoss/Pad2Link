@@ -124,6 +124,8 @@ bool autostart_enabled(const fs::path& dir) {
            _wcsicmp(value, quoted(dir / L"pad2link-daemon.exe").c_str()) == 0;
 }
 
+bool window_open() { return FindWindowW(L"Pad2Link.Window", nullptr) != nullptr; }
+
 void stop_pad2link() {
     // The processes, then a close request to their windows (the daemon quits cleanly on it).
     std::vector<DWORD> ids;
@@ -248,18 +250,35 @@ void set_autostart(const fs::path& dir, bool on) {
     RegCloseKey(key);
 }
 
-bool launch_pad2link(const fs::path& dir) {
-    const fs::path daemon = dir / L"pad2link-daemon.exe";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    std::wstring command = quoted(daemon);
-    if (!CreateProcessW(daemon.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &startup,
-                        &process)) {
+bool launch_pad2link(const fs::path& dir, bool window) {
+    const auto start = [&dir](const fs::path& program) {
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        std::wstring command = quoted(program);
+        if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &startup,
+                            &process)) {
+            return false;
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return true;
+    };
+    if (!start(dir / L"pad2link-daemon.exe")) {
         return false;
     }
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
+    if (window) {
+        // Once the daemon holds its single-instance mutex (it then answers the window soon after).
+        for (int i = 0; i < 50; ++i) {
+            if (HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\Pad2Link.Daemon")) {
+                CloseHandle(running);
+                break;
+            }
+            Sleep(100);
+        }
+        AllowSetForegroundWindow(ASFW_ANY);
+        start(dir / L"pad2link-ui.exe");  // the daemon runs: its icon opens the window otherwise
+    }
     return true;
 }
 

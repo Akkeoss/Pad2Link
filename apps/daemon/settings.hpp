@@ -19,6 +19,10 @@ struct Settings {
     std::array<std::wstring, 6> previous_audio_devices{};
     // The window's and the icon's language: "auto" (Windows' display language), "fr" or "en".
     std::string language = "auto";
+    // Online updates: installed without asking (when no controller is connected), and the version
+    // the user put off with "Later" (not offered again until a newer one).
+    bool auto_update = false;
+    std::string dismissed_update;
 };
 
 [[nodiscard]] bool valid_language(const std::string& language);

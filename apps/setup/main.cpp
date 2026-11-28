@@ -1,7 +1,9 @@
 // pad2link-setup: Pad2Link's installer, in the style of its window (ui_host). One window, three
 // screens: Install (the logo, a button, the start with Windows), the steps while it works, and the
-// uninstallation (`--uninstall`, from Windows' installed apps). Everything for the current user
-// (installer.hpp); the work runs on its own thread, the window only shows its steps.
+// uninstallation (`--uninstall`, from Windows' installed apps). `--update` (the daemon, with a newer
+// release's setup) goes straight to the steps and leaves the start with Windows as it is.
+// Everything for the current user (installer.hpp); the work runs on its own thread, the window only
+// shows its steps.
 // clang-format off
 #include <windows.h>
 #include <objbase.h>
@@ -122,6 +124,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const bool uninstalling = argc >= 2 && std::wstring(argv[1]) == L"--uninstall";
+    const bool updating = argc >= 2 && std::wstring(argv[1]) == L"--update";
     LocalFree(argv);
     const fs::path dir = st::install_dir();
 
@@ -167,6 +170,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             std::string error;
             work.set(0, StepState::Active);
+            const bool window = st::window_open();
             st::stop_pad2link();
             if (!st::extract_payload(dir, error)) {
                 work.set(0, StepState::Failed);
@@ -191,7 +195,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 work.set(2, StepState::Skipped, t.step_usbip_missing);
             }
             work.set(3, StepState::Active);
-            if (!st::launch_pad2link(dir)) {
+            if (!st::launch_pad2link(dir, window)) {
                 work.set(3, StepState::Failed);
                 work.finish(false, "Pad2Link did not start");
                 return;
@@ -201,6 +205,38 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             CoUninitialize();
         });
     };
+
+    const auto start_update = [&] {
+        work.steps = {{t.step_stop}, {t.step_update_files}, {t.step_launch}};
+        screen = Screen::Working;
+        worker = std::thread([&work, dir] {
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            std::string error;
+            work.set(0, StepState::Active);
+            const bool window = st::window_open();
+            st::stop_pad2link();
+            work.set(0, StepState::Done);
+            work.set(1, StepState::Active);
+            if (!st::extract_payload(dir, error) || !st::create_shortcut(dir, error) || !st::register_uninstall(dir, error)) {
+                work.set(1, StepState::Failed);
+                work.finish(false, error);
+                return;
+            }
+            work.set(1, StepState::Done);
+            work.set(2, StepState::Active);
+            if (!st::launch_pad2link(dir, window)) {
+                work.set(2, StepState::Failed);
+                work.finish(false, "Pad2Link did not start");
+                return;
+            }
+            work.set(2, StepState::Done);
+            work.finish(true);
+            CoUninitialize();
+        });
+    };
+    if (updating) {
+        start_update();
+    }
 
     const auto start_uninstall = [&] {
         const bool fast_links = st::fast_links_written();
@@ -266,7 +302,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 
     pad2link::ui_host::WindowOptions options;
     options.class_name = L"Pad2Link.Setup";
-    options.title = uninstalling ? t.title_uninstall : t.title_install;
+    options.title = uninstalling ? t.title_uninstall : updating ? t.title_update : t.title_install;
     options.width = 660;
     options.height = 440;
     options.centred = true;
@@ -404,10 +440,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         ImGui::SetCursorPos(ImVec2(48 * s + logo + 18 * s, 34 * s));
         ImGui::BeginGroup();
         ImGui::PushFont(frame.title, 24.0f);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s", uninstalling ? t.uninstalling : t.installing);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s",
+                           uninstalling ? t.uninstalling : updating ? t.updating : t.installing);
         ImGui::PopFont();
         ImGui::PushFont(nullptr, 15.5f);
-        ui::help_text(uninstalling ? "" : usbip_ready ? t.installing_sub_ready : t.installing_sub);
+        ui::help_text(uninstalling || updating ? "" : usbip_ready ? t.installing_sub_ready : t.installing_sub);
         ImGui::PopFont();
         ImGui::EndGroup();
 

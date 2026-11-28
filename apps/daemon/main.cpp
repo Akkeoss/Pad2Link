@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -33,10 +34,12 @@
 #include "pad2link/session_win/fast_link.hpp"
 #include "pad2link/session_win/usb_presence.hpp"
 #include "pad2link/session_win/usb_session.hpp"
+#include "pad2link/update/version.hpp"
 #include "pad2link/version.hpp"
 #include "settings.hpp"
 #include "strings.hpp"
 #include "tray_ids.hpp"
+#include "updater.hpp"
 
 namespace {
 
@@ -52,6 +55,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;    // the icon's mouse events
 constexpr UINT kStatusMessage = WM_APP + 2;  // the session's status changed
 constexpr UINT kAudioMessage = WM_APP + 3;   // an audio device or a default device changed
 constexpr UINT kIpcMessage = WM_APP + 4;     // a client's request, answered on the UI thread
+constexpr UINT kUpdateMessage = WM_APP + 5;  // a newer release was found: the balloon
 constexpr float kHeadsetVolumeCeiling = 0.70f;  // the controller's headphones when a headset goes in
 constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3, kMenuAudioSwitch = 4, kMenuHeadsetReady = 5, kMenuOpen = 6;
 constexpr int kLowBattery = 15, kBatteryRearm = 25;  // percent
@@ -130,6 +134,19 @@ struct App {
     std::atomic<bool> fast_link_removed_now{false};  // removed by this run
     std::mutex fast_link_mutex;
     std::string fast_link_result;  // the helper's last outcome, under fast_link_mutex
+
+    // Online updates (updater.hpp), on their own thread: checked a minute after the start, then
+    // every day, or when a client asks; downloaded and installed when asked (or automatically).
+    std::mutex update_mutex;
+    std::condition_variable update_wake;
+    std::optional<pad2link::daemon::Release> update;  // a newer release, under update_mutex
+    std::string update_state = "none";  // none, checking, available, downloading, ready, failed
+    std::string update_error;
+    double update_progress = 0;
+    bool update_check_now = false, update_install_now = false;
+    std::atomic<bool> auto_update{false};  // the setting, for the update thread
+    std::string balloon_version;           // UI thread only: the release already announced
+    std::thread update_thread;
 };
 
 App app;
@@ -441,6 +458,13 @@ bool apply_setting(std::string_view name, bool on) {
             app.session->set_keep_headset_ready(on);
             app.log.write(on ? "keep the headset output ready: on" : "keep the headset output ready: off");
         }
+    } else if (name == "auto_update") {
+        if (app.settings.auto_update != on) {
+            app.settings.auto_update = on;
+            app.auto_update = on;
+            save_settings(app.settings_path, app.settings);
+            app.log.write(on ? "automatic updates: on" : "automatic updates: off");
+        }
     } else if (name == "start_with_windows") {
         if (autostart_enabled() != on) {
             set_autostart(on);
@@ -460,10 +484,151 @@ ipc::Message settings_reply() {
             {"auto_audio_switch", app.settings.auto_audio_switch ? "1" : "0"},
             {"keep_headset_ready", app.settings.keep_headset_ready ? "1" : "0"},
             {"start_with_windows", autostart_enabled() ? "1" : "0"},
+            {"auto_update", app.settings.auto_update ? "1" : "0"},
             {"language", app.settings.language}};
 }
 
 fs::path local_app_data();
+
+fs::path updates_dir() { return local_app_data() / "Pad2Link" / "updates"; }
+
+// The update thread: a check, then waits for the next one (a day), a client's request or the end.
+// A newer release becomes "available" (the balloon announces it); installing downloads its setup,
+// checks it and runs it with --update, which closes Pad2Link, replaces it and starts it again.
+// Automatic: installed only while no controller is connected (the virtual one would vanish).
+void update_loop() {
+    using namespace std::chrono_literals;
+    auto next_check = std::chrono::steady_clock::now() + 1min;
+    while (!app.stopping) {
+        bool check = false, install = false;
+        {
+            std::unique_lock lock(app.update_mutex);
+            app.update_wake.wait_until(lock, next_check, [] {
+                return app.stopping.load() || app.update_check_now || app.update_install_now;
+            });
+            if (app.stopping) {
+                break;
+            }
+            check = app.update_check_now || std::chrono::steady_clock::now() >= next_check;
+            install = app.update_install_now;
+            app.update_check_now = false;
+            if (check && app.update_state != "downloading") {
+                app.update_state = "checking";
+            }
+        }
+        if (check) {
+            next_check = std::chrono::steady_clock::now() + 24h;
+            std::string error;
+            const auto release = pad2link::daemon::fetch_latest_release(pad2link::kRepositoryUrl, error);
+            const bool newer = release && !release->setup_url.empty() &&
+                               pad2link::update::is_newer(release->version, pad2link::kVersion);
+            {
+                std::lock_guard lock(app.update_mutex);
+                if (newer) {
+                    app.update = release;
+                    app.update_state = "available";
+                } else {
+                    app.update.reset();
+                    app.update_state = "none";
+                }
+                app.update_error = release ? "" : error;
+            }
+            app.log.write(newer ? "update: " + release->version + " available"
+                                : release ? "update: " + release->version + " is the latest, nothing to do"
+                                          : error.empty() ? "update: no release published yet"
+                                                          : "update: no check (" + error + ")");
+            if (newer) {
+                PostMessageW(app.window, kUpdateMessage, 0, 0);
+                if (app.auto_update) {
+                    install = true;
+                }
+            }
+        }
+        if (!install) {
+            continue;
+        }
+        if (app.auto_update && !app.update_install_now && current_view().link != View::Link::None) {
+            // Automatic, a controller in use: again in a minute.
+            next_check = std::min(next_check, std::chrono::steady_clock::now() + 1min);
+            std::lock_guard lock(app.update_mutex);
+            app.update_check_now = false;
+            continue;
+        }
+        std::optional<pad2link::daemon::Release> release;
+        {
+            std::lock_guard lock(app.update_mutex);
+            app.update_install_now = false;
+            release = app.update;
+            if (release) {
+                app.update_state = "downloading";
+                app.update_progress = 0;
+            }
+        }
+        if (!release) {
+            continue;
+        }
+        const fs::path setup = updates_dir() / ("pad2link-setup-" + release->version + ".exe");
+        std::string error;
+        app.log.write("update: downloading " + release->version);
+        const bool ok = pad2link::daemon::download_setup(*release, setup, [](double fraction) {
+            std::lock_guard lock(app.update_mutex);
+            app.update_progress = fraction;
+        }, error);
+        {
+            std::lock_guard lock(app.update_mutex);
+            app.update_state = ok ? "ready" : "failed";
+            app.update_error = ok ? "" : error;
+        }
+        if (!ok) {
+            app.log.write("update: " + error);
+            continue;
+        }
+        app.log.write("update: installing " + release->version + " (Pad2Link closes and starts again)");
+        ShellExecuteW(nullptr, L"open", setup.c_str(), L"--update", nullptr, SW_SHOWNORMAL);
+    }
+}
+
+// The update's state for the clients (status).
+void add_update(ipc::Message& m) {
+    std::lock_guard lock(app.update_mutex);
+    m.emplace_back("update", app.update_state);
+    if (app.update) {
+        m.emplace_back("update_version", app.update->version);
+        m.emplace_back("update_notes", app.update->notes);
+        m.emplace_back("update_page", app.update->page);
+        m.emplace_back("update_size", std::to_string(app.update->setup_size));
+        m.emplace_back("update_dismissed", app.settings.dismissed_update == app.update->version ? "1" : "0");
+    }
+    if (app.update_state == "downloading") {
+        m.emplace_back("update_progress", std::to_string(static_cast<int>(app.update_progress * 100)));
+    }
+    if (!app.update_error.empty()) {
+        m.emplace_back("update_error", app.update_error);
+    }
+}
+
+// The balloon for a newer release, once per version (not for one put off with "Later").
+void announce_update() {
+    std::string version;
+    {
+        std::lock_guard lock(app.update_mutex);
+        if (!app.update || app.update->version == app.balloon_version || app.update->version == app.settings.dismissed_update) {
+            return;
+        }
+        version = app.update->version;
+    }
+    app.balloon_version = version;
+    NOTIFYICONDATAW data{};
+    data.cbSize = sizeof(data);
+    data.hWnd = app.window;
+    data.uID = 1;
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_INFO;
+    wcsncpy_s(data.szInfoTitle, app.text->update_title, _TRUNCATE);
+    const std::wstring wide(version.begin(), version.end());
+    wcsncpy_s(data.szInfo, (std::wstring(app.text->update_text) + wide + app.text->update_text_end).c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
 
 // The connected controller's fast link: active (7.5 ms), restart (written by this run, Windows reads
 // it when it starts), outdated (a pairing changed the key since it was written), removed (by this
@@ -617,6 +782,7 @@ ipc::Message status_reply() {
     ipc::Message m = {{"ok", "1"}, {"version", pad2link::kVersion}};
     const auto flag = [&m](const char* key, bool on) { m.emplace_back(key, on ? "1" : "0"); };
     add_pairing(m);
+    add_update(m);
     switch (v.link) {
         case View::Link::None:
             m.emplace_back("link", "none");
@@ -919,6 +1085,22 @@ ipc::Message answer(const ipc::Message& request) {
         const auto error = start_fast_link(command == "fast_link");
         return error.empty() ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", error}};
     }
+    if (command == "update_check" || command == "update_install") {
+        {
+            std::lock_guard lock(app.update_mutex);
+            (command == "update_check" ? app.update_check_now : app.update_install_now) = true;
+        }
+        app.update_wake.notify_all();
+        return {{"ok", "1"}};
+    }
+    if (command == "update_dismiss") {  // "Later": not offered again until a newer release
+        std::lock_guard lock(app.update_mutex);
+        if (app.update) {
+            app.settings.dismissed_update = app.update->version;
+            save_settings(app.settings_path, app.settings);
+        }
+        return {{"ok", "1"}};
+    }
     if (command == "pair_cancel") {
         app.session->cancel_pairing();
         return {{"ok", "1"}};
@@ -1012,6 +1194,10 @@ void show_menu(int x, int y) {
 
 void stop_session() {
     app.stopping = true;
+    app.update_wake.notify_all();
+    if (app.update_thread.joinable()) {
+        app.update_thread.join();
+    }
     if (app.session_thread.joinable()) {
         app.session_thread.join();
     }
@@ -1031,6 +1217,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                 case WM_CONTEXTMENU:  // right click: the menu
                     show_menu(GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam));
                     break;
+                case NIN_BALLOONUSERCLICK:  // the update's balloon
                 case NIN_SELECT:  // left click (or Enter): the window
                 case NIN_KEYSELECT:
                     open_window();
@@ -1038,6 +1225,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                 default:
                     break;
             }
+            return 0;
+        case kUpdateMessage:
+            announce_update();
             return 0;
         case kIpcMessage: {
             auto* exchange = reinterpret_cast<IpcExchange*>(lparam);
@@ -1209,6 +1399,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         PostMessageW(app.window, kStatusMessage, 0, 0);
     });
     app.usb_thread = std::thread([] { app.usb_session->run([] { return app.stopping.load(); }); });
+    // Online updates, when the project's repository is set (an older downloaded setup goes first).
+    {
+        std::error_code ec;
+        fs::remove_all(updates_dir(), ec);
+    }
+    app.auto_update = app.settings.auto_update;
+    if (pad2link::kRepositoryUrl[0] != '\0') {
+        app.update_thread = std::thread(update_loop);
+    }
 
     std::string ipc_error;
     if (app.ipc.start(on_ipc_request, ipc_error)) {

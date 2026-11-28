@@ -47,6 +47,11 @@ struct StatusSnapshot {
     // The fast link: active, available, restart, outdated, removed, working (empty: not offered),
     // and the administrator step's last outcome (written, removed, cancelled, error: ...).
     std::string fast_link, fast_link_result;
+    // Online updates: none, checking, available, downloading, ready, failed; the newer release.
+    std::string update = "none", update_version, update_notes, update_page, update_error;
+    std::uint64_t update_size = 0;
+    int update_progress = 0;      // percent, while downloading
+    bool update_dismissed = false;  // put off with "Later"
 };
 
 struct SettingsSnapshot {
@@ -55,6 +60,7 @@ struct SettingsSnapshot {
     bool keep_headset_ready = false;
     bool start_with_windows = false;
     std::string language;  // auto, fr or en
+    bool auto_update = false;
 };
 
 class DaemonLink {
