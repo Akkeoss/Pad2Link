@@ -75,6 +75,19 @@ struct Strings {
     const char* pairing_failed;
     const char* pairing_expired;
     const char* pairing_usb;
+    const char* fast_link;  // the section's title
+    const char* fast_link_active;
+    const char* fast_link_available;
+    const char* fast_link_restart;
+    const char* fast_link_applying;
+    const char* fast_link_outdated;
+    const char* fast_link_removed;
+    const char* fast_link_working;
+    const char* fast_link_cancelled;
+    const char* fast_link_failed;  // followed by the reason
+    const char* fast_link_enable;
+    const char* fast_link_update;
+    const char* fast_link_disable;
     // Audio
     const char* audio;  // the page's title
     const char* windows_output;
@@ -223,6 +236,23 @@ inline const Strings kFrench{
     "L'appairage n'a pas abouti : réessaie, la manette près du PC.",
     "Aucune manette n'est arrivée en mode SYNC : réessaie.",
     "L'appairage Bluetooth se fait câble débranché.",
+    "Liaison rapide",
+    "Active : la manette et le PC échangent toutes les 7,5 ms.",
+    "La liaison rapide fait passer la manette à 7,5 ms au lieu de 15 ms : le son du casque et le micro en "
+    "Bluetooth en ont besoin. Windows enregistre la manette comme un appareil appairé (droits administrateur), "
+    "puis il faut redémarrer une fois.",
+    "Redémarre Windows pour appliquer le changement.",
+    "Windows applique la liaison rapide : la connexion passe à 7,5 ms dans quelques secondes (sinon, éteins la "
+    "manette puis rallume-la).",
+    "La manette a été réappairée : Windows garde l'ancienne clé. Mets la liaison rapide à jour (droits "
+    "administrateur, puis redémarrage), sinon la manette risque de ne plus se connecter.",
+    "Liaison rapide retirée : redémarre Windows pour revenir à la liaison normale.",
+    "Windows demande l'autorisation…",
+    "Autorisation refusée : rien n'a changé.",
+    "Échec : ",
+    "Activer la liaison rapide",
+    "Mettre à jour la liaison rapide",
+    "Désactiver",
     "Audio",
     "Sortie de Windows",
     "Sur la manette",
@@ -381,6 +411,23 @@ inline const Strings kEnglish{
     "Pairing did not complete: try again with the controller near the PC.",
     "No controller came in SYNC mode: try again.",
     "Bluetooth pairing is done with the cable unplugged.",
+    "Fast link",
+    "Active: the controller and the PC talk every 7.5 ms.",
+    "The fast link brings the controller to 7.5 ms instead of 15 ms: the headset sound and the microphone "
+    "need it over Bluetooth. Windows records the controller as a paired device (administrator rights), then "
+    "one restart is needed.",
+    "Restart Windows to apply the change.",
+    "Windows is applying the fast link: the connection moves to 7.5 ms within seconds (otherwise, switch the "
+    "controller off and on again).",
+    "The controller was paired again: Windows keeps the old key. Update the fast link (administrator rights, "
+    "then a restart), or the controller may no longer connect.",
+    "Fast link removed: restart Windows to go back to the normal link.",
+    "Windows asks for permission…",
+    "Permission refused: nothing changed.",
+    "Failed: ",
+    "Enable the fast link",
+    "Update the fast link",
+    "Disable",
     "Audio",
     "Windows output",
     "On the controller",

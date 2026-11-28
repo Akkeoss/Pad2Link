@@ -62,6 +62,19 @@ Opens the folder where Pad2Link records what it does (`%LOCALAPPDATA%\Pad2Link\l
 connections, low battery, audio switches, errors. Useful when reporting a problem. Nothing is
 sent anywhere.
 
+## Pairing and the fast link (Controller page)
+
+**Pair with this PC** records this PC in the controller: from then on, any button reconnects it.
+Click, then press the SYNC button on top of the controller. The controller keeps one device only: a
+console it was paired with will have to pair it again.
+
+**The fast link** brings the controller to 7.5 ms instead of 15 ms: the headset sound and the
+microphone need it over Bluetooth. Windows records the controller as a paired device, with the
+pairing's key: accept Windows' prompt (administrator rights), then restart once. If you pair the
+controller again, Pad2Link offers to update the fast link (otherwise the controller may no longer
+connect). "Disable" makes Windows forget the
+controller (as "Remove device" in its Settings does) and removes these settings, without a restart.
+
 ## Good to know
 
 - **Battery**: Windows cannot show this controller's battery in its Bluetooth settings, because

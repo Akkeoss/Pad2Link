@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <mutex>
 #include <random>
@@ -100,6 +101,9 @@ struct BleSession::Impl {
     // The pairing request, under `mutex` (copied into each published status).
     BleSessionStatus::Pairing pairing = BleSessionStatus::Pairing::Idle;
     Clock::time_point pairing_deadline{};
+    bool pairing_forced = false;            // under `mutex`
+    bool repaired = false;                  // under `mutex`
+    std::optional<FastLink> fast_link;      // the connected controller's, under `mutex`
 
     void log(const std::string& message) {
         LogHandler handler;
@@ -119,6 +123,7 @@ struct BleSession::Impl {
             std::lock_guard lock(mutex);
             change(current);
             current.pairing = pairing;
+            current.repaired = repaired;
             copy = current;
             handler = status_handler;
         }
@@ -161,17 +166,23 @@ struct BleSession::Impl {
         }
     }
 
-    // The controller's host, from its pairing zone (read-only).
-    void read_host(transport::Transport& ble) {
+    // The controller's host, from its pairing zone (read-only), and the key it keeps for this PC.
+    void read_host(transport::Transport& ble, std::uint64_t device) {
         const auto zone = transport::read_pairing_info(ble);
         const auto parsed = zone ? proto::parse_pairing_zone(*zone) : std::nullopt;
         auto host = BleSessionStatus::Host::Unknown;
         std::uint64_t other = 0;
+        std::optional<FastLink> link;
         if (parsed) {
             if (parsed->host_count == 0) {
                 host = BleSessionStatus::Host::None;
             } else if (parsed->knows(proto::from_u64(this_pc))) {
                 host = BleSessionStatus::Host::ThisPc;
+                for (std::size_t i = 0; i < parsed->item_count; ++i) {
+                    if (parsed->items[i].host == proto::from_u64(this_pc)) {
+                        link = FastLink{this_pc, device, parsed->items[i].key};
+                    }
+                }
             } else {
                 host = BleSessionStatus::Host::Other;
                 other = proto::to_u64(parsed->hosts[0].address);
@@ -182,6 +193,10 @@ struct BleSession::Impl {
                                                          " (a button press reconnects it there)"
             : host == BleSessionStatus::Host::None  ? "pairing zone: not paired"
                                                     : "pairing zone: unreadable");
+        {
+            std::lock_guard lock(mutex);
+            fast_link = link;
+        }
         publish([&](BleSessionStatus& st) {
             st.host = host;
             st.other_host = other;
@@ -190,17 +205,19 @@ struct BleSession::Impl {
 
     // A pending request, with the connected controller: Nintendo pairing unless this PC already
     // is its host. Commands go one at a time through the transport, the bridge's included.
-    void pair_if_asked(transport::Transport& ble) {
+    void pair_if_asked(transport::Transport& ble, std::uint64_t device) {
         expire_pairing();
         BleSessionStatus::Host host = BleSessionStatus::Host::Unknown;
+        bool forced = false;
         {
             std::lock_guard lock(mutex);
             if (pairing != BleSessionStatus::Pairing::Waiting) {
                 return;
             }
             host = current.host;
+            forced = pairing_forced;
         }
-        if (host == BleSessionStatus::Host::ThisPc) {
+        if (host == BleSessionStatus::Host::ThisPc && !forced) {
             log("pairing: the controller is already paired with this PC");
             set_pairing(BleSessionStatus::Pairing::Done);
             return;
@@ -217,7 +234,11 @@ struct BleSession::Impl {
         const auto result = transport::pair_with_host(ble, proto::from_u64(this_pc), key(), key());
         if (result.complete()) {
             log("pairing: done, a button press now reconnects the controller to this PC");
-            read_host(ble);
+            {
+                std::lock_guard lock(mutex);
+                repaired = true;
+            }
+            read_host(ble, device);
             set_pairing(BleSessionStatus::Pairing::Done);
         } else {
             log("pairing: incomplete (" + ble.last_error() + ")");
@@ -238,12 +259,17 @@ struct BleSession::Impl {
         const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(options.player, 1, 8) - 1)];
         const auto init = transport::initialize_ble(*ble, pattern);
         log("Bluetooth start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) + " commands answered");
-        read_host(*ble);
-        pair_if_asked(*ble);  // asked from the window, then SYNC pressed
+        read_host(*ble, address);
+        pair_if_asked(*ble, address);  // asked from the window, then SYNC pressed
         const double interval = ble->connection_interval_ms().value_or(0);
-        if (options.low_latency.value_or(interval > 10.0)) {
+        // Paired with Windows (the fast link), Windows moves to 7.5 ms by itself, once the GATT
+        // services are set up on a first connection: ThroughputOptimized would hold it at 15 ms.
+        const bool windows_paired = ble->windows_paired();
+        if (options.low_latency.value_or(interval > 10.0 && !windows_paired)) {
             ble->request_low_latency();
             log("asked Windows for ThroughputOptimized (15 ms)");
+        } else if (windows_paired && interval > 10.0) {
+            log("paired with Windows (fast link): Windows sets the interval");
         }
         std::unique_ptr<ble_win::LinkAlignment> alignment;
         if (options.align_others) {
@@ -374,6 +400,7 @@ struct BleSession::Impl {
             return End::Failed;
         }
         const double final_interval = ble->connection_interval_ms().value_or(0);
+        double shown_interval = final_interval;  // logged again when Windows changes it
         {
             char text[64];
             std::snprintf(text, sizeof(text), "Bluetooth connection interval %.2f ms", final_interval);
@@ -385,6 +412,7 @@ struct BleSession::Impl {
             s.attached = false;
             s.usb = usb;
             s.connection_interval_ms = final_interval;
+            s.windows_paired = windows_paired;
             s.report_hz = 0;
             s.bridge = bridge.stats();
         });
@@ -413,7 +441,7 @@ struct BleSession::Impl {
                 break;
             }
             std::this_thread::sleep_for(50ms);
-            pair_if_asked(*ble);  // asked while this controller is connected
+            pair_if_asked(*ble, address);  // asked while this controller is connected
             const auto now = Clock::now();
             const auto now_stats = bridge.stats();
             const auto reports = now_stats.reports;
@@ -480,9 +508,19 @@ struct BleSession::Impl {
             const bool attached = server && server->client_attached();
             const double seconds = std::chrono::duration<double>(now - last_status).count();
             const double hz = static_cast<double>(b.reports - last_reports) / seconds;
+            const double interval_now = ble->connection_interval_ms().value_or(0);  // Windows may change it
+            if (interval_now > 0 && std::abs(interval_now - shown_interval) > 0.01) {
+                char text[64];
+                std::snprintf(text, sizeof(text), "Bluetooth connection interval now %.2f ms", interval_now);
+                log(text);
+                shown_interval = interval_now;
+            }
             publish([&](BleSessionStatus& st) {
                 st.attached = attached;
                 st.report_hz = hz;
+                if (interval_now > 0) {
+                    st.connection_interval_ms = interval_now;
+                }
                 st.latency = device.input_latency();
                 st.bridge = b;
             });
@@ -592,13 +630,20 @@ bool BleSession::power_off() {
 
 void BleSession::set_keep_headset_ready(bool keep) { impl_->keep_headset_ready = keep; }
 
-void BleSession::request_pairing() {
+void BleSession::request_pairing(bool force) {
     {
         std::lock_guard lock(impl_->mutex);
         impl_->pairing_deadline = Clock::now() + kPairingWait;
+        impl_->pairing_forced = force;
     }
-    impl_->log("pairing: asked from the window, waiting for a controller (SYNC) or pairing the connected one");
+    impl_->log(force ? "pairing: forced (diagnostics), the connected controller gets a new key"
+                     : "pairing: asked from the window, waiting for a controller (SYNC) or pairing the connected one");
     impl_->set_pairing(BleSessionStatus::Pairing::Waiting);
+}
+
+std::optional<FastLink> BleSession::fast_link() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->fast_link;
 }
 
 void BleSession::cancel_pairing() {
@@ -649,6 +694,10 @@ bool BleSession::run(const std::function<bool()>& stopping) {
             continue;
         }
         waiting_for_cable = false;
+        {
+            std::lock_guard lock(d.mutex);
+            d.fast_link.reset();  // no controller connected
+        }
         d.publish([](BleSessionStatus& s) {
             s = BleSessionStatus{};
             s.state = BleSessionStatus::State::Scanning;

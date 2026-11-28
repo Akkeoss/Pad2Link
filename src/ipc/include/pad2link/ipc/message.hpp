@@ -15,10 +15,14 @@
 //                        microphone, connection_interval_ms, report_hz;
 //                        when read: firmware, dsp, bt_patch (x.y.z), controller_type, serial,
 //                        stick_l_source / stick_r_source (factory|user), host (this_pc|other|
-//                        none: the controller's paired host, Bluetooth)
+//                        none: the controller's paired host, Bluetooth), fast_link (active|
+//                        applying|available|restart|outdated|removed|working) and
+//                        fast_link_result (the administrator step's last outcome)
 //   command=pair      -> ok: Nintendo pairing with this PC, at once for the connected controller,
 //                        or the next one in SYNC mode within 3 minutes (not over USB)
 //   command=pair_cancel -> ok
+//   command=fast_link | fast_link_off -> ok: the fast link written or removed by pad2link-fastlink,
+//                        after Windows' elevation prompt (see session_win/fast_link.hpp)
 //   command=identify  -> ok: the controller blinks its LEDs and vibrates three times
 //   command=power_off -> ok: 06/02 sent (Bluetooth only)
 //   command=rumble_test -> ok: the left motor, then the right one

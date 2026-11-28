@@ -134,6 +134,9 @@ public:
     virtual bool request_low_latency() = 0;
     // Current connection interval in milliseconds, if Windows exposes it.
     [[nodiscard]] virtual std::optional<double> connection_interval_ms() = 0;
+    // Windows holds a pairing with the controller (the fast link): it then sets the interval itself,
+    // after the GATT services are set up on a first connection.
+    [[nodiscard]] virtual bool windows_paired() = 0;
 
     // The controller is gone (no input report for a while: switched off or out of range) while
     // Windows may not know yet. From now on connected() is false and every operation fails at

@@ -49,6 +49,7 @@ if(WIN32)
     add_subdirectory(src/session_win)
     add_subdirectory(apps/daemon)
     add_subdirectory(apps/ui)
+    add_subdirectory(apps/fastlink)
 endif()
 
 if(PAD2LINK_BUILD_TESTS)

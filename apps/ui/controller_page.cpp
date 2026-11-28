@@ -63,6 +63,50 @@ void draw_pairing(PageContext& c, const StatusSnapshot& status) {
     ImGui::PopTextWrapPos();
 }
 
+// The fast link (7.5 ms) for a controller paired with this PC: its state and what to do.
+void draw_fast_link(PageContext& c, const StatusSnapshot& status) {
+    const Strings& t = c.text;
+    const float s = c.scale;
+    if (status.fast_link.empty()) {
+        return;
+    }
+    ImGui::Dummy(ImVec2(0, 24 * s));
+    const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::TextUnformatted(t.fast_link);
+    const std::string& state = status.fast_link;
+    if (state == "working") {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.fast_link_working);
+    } else if (state == "active") {
+        help_text(t.fast_link_active);
+        if (button(t.fast_link_disable)) {
+            c.link.send("fast_link_off");
+        }
+    } else if (state == "restart" || state == "removed" || state == "applying") {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s",
+                           state == "restart" ? t.fast_link_restart : state == "removed" ? t.fast_link_removed
+                                                                                          : t.fast_link_applying);
+    } else {  // available, outdated
+        const bool outdated = state == "outdated";
+        if (outdated) {
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.fast_link_outdated);
+        }
+        if (button(outdated ? t.fast_link_update : t.fast_link_enable)) {
+            c.link.send("fast_link");
+        }
+        if (!outdated) {
+            help_text(t.fast_link_available);
+        }
+    }
+    // The administrator step's outcome when it did not go through.
+    if (state != "working" && status.fast_link_result == "cancelled") {
+        help_text(t.fast_link_cancelled);
+    } else if (state != "working" && status.fast_link_result.rfind("error", 0) == 0) {
+        help_text((std::string(t.fast_link_failed) + status.fast_link_result).c_str());
+    }
+    ImGui::PopTextWrapPos();
+}
+
 }  // namespace
 
 void draw_controller_page(PageContext& c) {
@@ -161,6 +205,7 @@ void draw_controller_page(PageContext& c) {
         ImGui::Dummy(ImVec2(0, 24 * s));
         draw_pairing(c, status);
     }
+    draw_fast_link(c, status);  // with its own space above
 }
 
 }  // namespace pad2link::ui

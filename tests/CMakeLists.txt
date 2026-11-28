@@ -52,3 +52,13 @@ target_link_libraries(pad2link_ipc_tests PRIVATE pad2link::ipc GTest::gtest GTes
 pad2link_set_warnings(pad2link_ipc_tests)
 
 gtest_discover_tests(pad2link_ipc_tests DISCOVERY_MODE PRE_TEST)
+
+if(WIN32)
+    add_executable(pad2link_session_win_tests
+        session_win/fast_link_test.cpp
+    )
+    target_link_libraries(pad2link_session_win_tests PRIVATE pad2link::session_win GTest::gtest GTest::gtest_main)
+    pad2link_set_warnings(pad2link_session_win_tests)
+
+    gtest_discover_tests(pad2link_session_win_tests DISCOVERY_MODE PRE_TEST)
+endif()

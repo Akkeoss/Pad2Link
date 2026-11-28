@@ -12,6 +12,7 @@
 #include <string>
 
 #include "pad2link/bridge/bridge.hpp"
+#include "pad2link/session_win/fast_link.hpp"
 #include "pad2link/usb_emu/server.hpp"
 
 namespace pad2link::session_win {
@@ -57,6 +58,12 @@ struct BleSessionStatus {
     // A pairing asked with request_pairing(), kept across connections.
     enum class Pairing { Idle, Waiting, Done, Failed, Expired };
     Pairing pairing = Pairing::Idle;
+    // A pairing completed since the session started: the controller's key for this PC changed,
+    // so a fast link written before holds the old one.
+    bool repaired = false;
+    // Windows holds a pairing with the connected controller (the fast link taken): it sets the
+    // connection interval itself, 7.5 ms once the GATT services are set up.
+    bool windows_paired = false;
 };
 
 [[nodiscard]] std::string format_address(std::uint64_t address);
@@ -94,8 +101,12 @@ public:
     // otherwise the next controller that connects (pressing its SYNC button) within kPairingWait.
     // The controller keeps one host: a console it was paired with will have to pair it again.
     static constexpr std::chrono::minutes kPairingWait{3};
-    void request_pairing();
+    // `force` (diagnostics): pairs even a controller whose host already is this PC (a new key).
+    void request_pairing(bool force = false);
     void cancel_pairing();
+    // The connected controller's fast link entry: this PC's adapter, its address and the key it
+    // keeps for this PC (from its pairing zone), when this PC is its host. Stays in the daemon.
+    [[nodiscard]] std::optional<FastLink> fast_link() const;
 
     // Blocks until `stopping()` is true (polled every 50 ms) or, without reconnect, the first
     // connection ends or the scan times out. False when it could not even start (no Bluetooth

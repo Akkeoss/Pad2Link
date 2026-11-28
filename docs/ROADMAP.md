@@ -16,16 +16,15 @@
   rapports passent en moins de 0,3 ms (mesure affichée dans la page Diagnostic).
 - **Application** : une icône dans la zone de notification (batterie, état, menu) et une fenêtre
   en français et en anglais : Manette, Tester les entrées, Audio, Diagnostic, Préférences, À propos.
+- **Appairage depuis la fenêtre**, avec un avertissement quand il remplace celui d'une console (la
+  manette ne garde qu'un seul appareil).
+- **Liaison rapide** (7,5 ms au lieu de 15 ms, nécessaire au son du casque et au micro en
+  Bluetooth) : Windows enregistre la manette comme un appareil appairé, avec la clé de
+  l'appairage Nintendo, après l'invite d'élévation et un redémarrage. Pad2Link la met à jour quand
+  la manette est appairée de nouveau.
 
 ## Avant la version 1.0
 
-- **Appairage depuis la fenêtre** : aujourd'hui, l'appairage Nintendo se fait en ligne de
-  commande (`pad2link-cli pair --ble`). La fenêtre aura un assistant, qui prévient quand
-  l'appairage remplace celui d'une console (la manette ne garde qu'un seul appareil).
-- **Liaison rapide** : pour descendre à 7,5 ms entre la manette et le PC (nécessaire au son du
-  casque et au micro en Bluetooth), Windows doit connaître la manette comme un appareil appairé,
-  avec la clé de l'appairage Nintendo, puis redémarrer une fois. L'installeur ou l'assistant le
-  fera, avec l'accord de l'utilisateur (droits administrateur).
 - **Installeur** : Pad2Link et usbip-win2 en une seule installation, démarrage avec Windows.
 - **Mise à jour en ligne** : le daemon propose les nouvelles versions publiées sur GitHub.
 

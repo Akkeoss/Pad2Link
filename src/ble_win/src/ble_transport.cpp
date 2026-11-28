@@ -10,6 +10,7 @@
 // thread pool.
 #include <winrt/Windows.Devices.Bluetooth.GenericAttributeProfile.h>
 #include <winrt/Windows.Devices.Bluetooth.h>
+#include <winrt/Windows.Devices.Enumeration.h>
 #include <winrt/Windows.Foundation.Collections.h>
 
 #include <algorithm>
@@ -301,6 +302,14 @@ public:
             return parameters.ConnectionInterval() * 1.25;  // units of 1.25 ms
         } catch (const winrt::hresult_error&) {
             return std::nullopt;
+        }
+    }
+
+    bool windows_paired() override {
+        try {
+            return device_.DeviceInformation().Pairing().IsPaired();
+        } catch (const winrt::hresult_error&) {
+            return false;
         }
     }
 

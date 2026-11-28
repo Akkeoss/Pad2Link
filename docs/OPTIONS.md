@@ -63,6 +63,20 @@ Ouvre le dossier où Pad2Link note ce qu'il fait (`%LOCALAPPDATA%\Pad2Link\logs`
 batterie faible, bascules audio, erreurs. C'est utile pour signaler un problème. Aucune donnée
 n'est envoyée.
 
+## Appairage et liaison rapide (page Manette)
+
+**Appairer avec ce PC** enregistre ce PC dans la manette : ensuite, un appui sur n'importe quel
+bouton la reconnecte. Clique, puis appuie sur le bouton SYNC, sur le dessus de la manette. La
+manette ne garde qu'un appareil : une console avec laquelle elle était appairée devra l'appairer
+de nouveau.
+
+**La liaison rapide** fait passer la manette à 7,5 ms au lieu de 15 ms : le son du casque et le micro
+en Bluetooth en ont besoin. Windows enregistre la manette comme un appareil appairé, avec la clé de
+l'appairage : il faut accepter l'invite de Windows (droits administrateur), puis redémarrer une
+fois. Si tu appaires de nouveau la manette, Pad2Link propose de mettre la liaison rapide à jour
+(sinon la manette risque de ne plus se connecter). « Désactiver » fait oublier la manette à Windows
+(comme « Supprimer l'appareil » dans ses Paramètres) et retire ces réglages, sans redémarrer.
+
 ## À savoir
 
 - **Batterie** : Windows ne peut pas afficher la batterie de cette manette dans ses paramètres

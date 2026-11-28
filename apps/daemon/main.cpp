@@ -30,6 +30,7 @@
 #include "pad2link/protocol/motion.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/ble_session.hpp"
+#include "pad2link/session_win/fast_link.hpp"
 #include "pad2link/session_win/usb_presence.hpp"
 #include "pad2link/session_win/usb_session.hpp"
 #include "pad2link/version.hpp"
@@ -123,6 +124,12 @@ struct App {
     // Bluetooth, report 0x05 is listened to until the lease ends (UI thread only).
     std::chrono::steady_clock::time_point motion_until{};
     bool motion_on = false;
+    // The fast link's administrator step (pad2link-fastlink), run on its own thread.
+    std::atomic<bool> fast_link_busy{false};
+    std::atomic<bool> fast_link_written_now{false};  // written by this run: Windows reads it at its next start
+    std::atomic<bool> fast_link_removed_now{false};  // removed by this run
+    std::mutex fast_link_mutex;
+    std::string fast_link_result;  // the helper's last outcome, under fast_link_mutex
 };
 
 App app;
@@ -456,6 +463,129 @@ ipc::Message settings_reply() {
             {"language", app.settings.language}};
 }
 
+fs::path local_app_data();
+
+// The connected controller's fast link: active (7.5 ms), restart (written by this run, Windows reads
+// it when it starts), outdated (a pairing changed the key since it was written), removed (by this
+// run), available; empty without a controller paired with this PC over Bluetooth.
+std::string fast_link_state(const BleSessionStatus& b) {
+    if (b.state != BleSessionStatus::State::Connected || b.usb || b.host != BleSessionStatus::Host::ThisPc) {
+        return "";
+    }
+    const auto link = app.session->fast_link();
+    if (!link) {
+        return "";
+    }
+    if (app.fast_link_busy) {
+        return "working";
+    }
+    const bool written = pad2link::session_win::fast_link_written(link->adapter, link->device);
+    const bool fast = b.connection_interval_ms > 0 && b.connection_interval_ms < 9.0;
+    if (!written) {
+        return app.fast_link_removed_now ? "removed" : "available";
+    }
+    // Windows holds another key: the controller was paired again since (the mark carries the written
+    // key's fingerprint; entries written by hand have none, then only a pairing seen here tells).
+    const auto mark = pad2link::session_win::fast_link_mark(link->device);
+    const bool other_key = mark && *mark > 1 && *mark != pad2link::session_win::key_fingerprint(link->key);
+    if (!app.fast_link_written_now && (other_key || b.repaired)) {
+        return "outdated";
+    }
+    // Fast with the same key as before: active (a rewrite of the same entries changes nothing).
+    // Windows holding the pairing but not at 7.5 ms yet: it gets there once the GATT services are
+    // set up (the first connection after it created the device). Otherwise Windows takes the
+    // entries when it starts.
+    if (fast && !b.repaired) {
+        return "active";
+    }
+    return b.windows_paired && !b.repaired && !app.fast_link_written_now ? "applying" : "restart";
+}
+
+// Writes (apply) or removes the fast link through the administrator helper, on its own thread:
+// Windows' elevation prompt waits for the user. The request (with the key) goes through a file
+// in the user's own folder, which the helper deletes once read.
+std::string start_fast_link(bool apply) {
+    const auto link = app.session->fast_link();
+    if (!link) {
+        return "no controller paired with this PC is connected";
+    }
+    wchar_t self[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const fs::path folder = fs::path(self).parent_path();
+    fs::path helper;
+    for (const auto& candidate :
+         {folder / L"pad2link-fastlink.exe", folder.parent_path() / L"fastlink" / L"pad2link-fastlink.exe"}) {
+        std::error_code ec;
+        if (fs::exists(candidate, ec)) {
+            helper = candidate;
+            break;
+        }
+    }
+    if (helper.empty()) {
+        return "pad2link-fastlink.exe not found next to the daemon";
+    }
+    if (app.fast_link_busy.exchange(true)) {
+        return "already running";
+    }
+    const fs::path request = local_app_data() / "Pad2Link" / "fast-link.request";
+    {
+        std::ofstream out(request, std::ios::binary | std::ios::trunc);
+        out << pad2link::session_win::encode_fast_link(*link);
+    }
+    app.log.write(apply ? "fast link: writing, Windows asks for administrator rights"
+                        : "fast link: removing, Windows asks for administrator rights");
+    std::thread([helper, request, apply] {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const std::wstring parameters = std::wstring(apply ? L"apply \"" : L"remove \"") + request.wstring() + L"\"";
+        SHELLEXECUTEINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = L"runas";
+        info.lpFile = helper.c_str();
+        info.lpParameters = parameters.c_str();
+        info.nShow = SW_HIDE;
+        std::string result;
+        if (!ShellExecuteExW(&info) || info.hProcess == nullptr) {
+            result = GetLastError() == ERROR_CANCELLED ? "cancelled" : "error: the helper did not start";
+        } else {
+            WaitForSingleObject(info.hProcess, 120000);
+            CloseHandle(info.hProcess);
+            const fs::path answer = fs::path(request).concat(L".result");
+            std::ifstream in(answer, std::ios::binary);
+            std::getline(in, result);
+            in.close();
+            std::error_code ec;
+            fs::remove(answer, ec);
+            if (result.empty()) {
+                result = "error: no answer from the helper";
+            }
+        }
+        std::error_code ec;
+        fs::remove(request, ec);  // a cancelled prompt leaves it
+        if (result == "written") {
+            app.fast_link_written_now = true;
+            app.fast_link_removed_now = false;
+        } else if (result == "removed") {  // Windows forgot the pairing at once
+            app.fast_link_removed_now = false;
+            app.fast_link_written_now = false;
+        } else if (result == "removed, restart") {  // Windows keeps it until it restarts
+            app.fast_link_removed_now = true;
+            app.fast_link_written_now = false;
+        }
+        {
+            std::lock_guard lock(app.fast_link_mutex);
+            app.fast_link_result = result;
+        }
+        app.log.write("fast link: " + result + (result == "written" ? ", restart Windows to apply" : ""));
+        app.fast_link_busy = false;
+        PostMessageW(app.window, kStatusMessage, 0, 0);
+        if (SUCCEEDED(com)) {
+            CoUninitialize();
+        }
+    }).detach();
+    return "";
+}
+
 // A pairing asked from the window and the connected controller's host (Bluetooth session).
 void add_pairing(ipc::Message& m) {
     BleSessionStatus b;
@@ -472,6 +602,13 @@ void add_pairing(ipc::Message& m) {
     using Host = BleSessionStatus::Host;
     if (b.state == BleSessionStatus::State::Connected && b.host != Host::Unknown) {
         m.emplace_back("host", b.host == Host::ThisPc ? "this_pc" : b.host == Host::Other ? "other" : "none");
+    }
+    if (const auto state = fast_link_state(b); !state.empty()) {
+        m.emplace_back("fast_link", state);
+    }
+    std::lock_guard lock(app.fast_link_mutex);
+    if (!app.fast_link_result.empty()) {
+        m.emplace_back("fast_link_result", app.fast_link_result);
     }
 }
 
@@ -773,8 +910,14 @@ ipc::Message answer(const ipc::Message& request) {
         if (current_view().link == View::Link::Usb) {
             return {{"ok", "0"}, {"error", "unplug the cable to pair over Bluetooth"}};
         }
-        app.session->request_pairing();
+        // force=1 (diagnostics only): pairs a controller even when this PC already is its host,
+        // which gives it a new key.
+        app.session->request_pairing(ipc::get(request, "force") == "1");
         return {{"ok", "1"}};
+    }
+    if (command == "fast_link" || command == "fast_link_off") {
+        const auto error = start_fast_link(command == "fast_link");
+        return error.empty() ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", error}};
     }
     if (command == "pair_cancel") {
         app.session->cancel_pairing();

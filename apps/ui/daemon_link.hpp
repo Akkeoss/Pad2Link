@@ -44,6 +44,9 @@ struct StatusSnapshot {
     int controller_type = -1;
     std::string host;     // the controller's paired host: this_pc, other, none (Bluetooth, when read)
     std::string pairing;  // a pairing asked from the window: idle, waiting, done, failed, expired
+    // The fast link: active, available, restart, outdated, removed, working (empty: not offered),
+    // and the administrator step's last outcome (written, removed, cancelled, error: ...).
+    std::string fast_link, fast_link_result;
 };
 
 struct SettingsSnapshot {
