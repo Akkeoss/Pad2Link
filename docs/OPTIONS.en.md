@@ -2,9 +2,10 @@
 
 *[Français](OPTIONS.md)*
 
-Pad2Link runs in the background, with an icon in the notification area next to the clock. Click
-the icon, with either button, to open its menu. Hover over it to see the version, the
-controller's state, the battery level, and whether the headset or the microphone is in use.
+Pad2Link runs in the background, with an icon in the notification area next to the clock. Left-click
+the icon to open Pad2Link's window, right-click it for its menu. Hover over it to see the
+version, the controller's state, the battery level, and whether the headset or the microphone is
+in use.
 
 Settings are saved in `%APPDATA%\Pad2Link\settings.toml`.
 

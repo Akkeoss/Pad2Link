@@ -3,8 +3,9 @@
 *[English](OPTIONS.en.md)*
 
 Pad2Link tourne en arrière-plan, avec une icône dans la zone de notification, près de l'horloge.
-Un clic, droit ou gauche, sur cette icône ouvre son menu. Survoler l'icône affiche la version,
-l'état de la manette, la batterie, et si le casque ou le micro sont utilisés.
+Un clic gauche sur cette icône ouvre la fenêtre de Pad2Link, un clic droit son menu. Survoler
+l'icône affiche la version, l'état de la manette, la batterie, et si le casque ou le micro sont
+utilisés.
 
 Les réglages sont enregistrés dans `%APPDATA%\Pad2Link\settings.toml`.
 

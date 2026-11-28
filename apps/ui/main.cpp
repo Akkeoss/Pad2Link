@@ -179,6 +179,15 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const bool windows_french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
+    // One window: a second start (the icon's menu, a shortcut) brings the open one to the front.
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Pad2Link.Window");
+    if (single == nullptr || GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (HWND existing = FindWindowW(L"Pad2Link.Window", nullptr)) {
+            ShowWindow(existing, IsIconic(existing) ? SW_RESTORE : SW_SHOW);
+            SetForegroundWindow(existing);
+        }
+        return 0;
+    }
     ImGui_ImplWin32_EnableDpiAwareness();
     POINT cursor{};
     GetCursorPos(&cursor);
@@ -307,5 +316,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     release_device();
     DestroyWindow(window);
     UnregisterClassW(window_class.lpszClassName, instance);
+    ReleaseMutex(single);
+    CloseHandle(single);
     return 0;
 }

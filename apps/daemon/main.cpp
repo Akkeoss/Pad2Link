@@ -48,7 +48,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;    // the icon's mouse events
 constexpr UINT kStatusMessage = WM_APP + 2;  // the session's status changed
 constexpr UINT kAudioMessage = WM_APP + 3;   // an audio device or a default device changed
 constexpr UINT kIpcMessage = WM_APP + 4;     // a client's request, answered on the UI thread
-constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3, kMenuAudioSwitch = 4, kMenuHeadsetReady = 5;
+constexpr UINT kMenuAutostart = 1, kMenuLogs = 2, kMenuQuit = 3, kMenuAudioSwitch = 4, kMenuHeadsetReady = 5, kMenuOpen = 6;
 constexpr int kLowBattery = 15, kBatteryRearm = 25;  // percent
 constexpr std::uintmax_t kMaxLogSize = 5 * 1024 * 1024;
 
@@ -593,6 +593,30 @@ ipc::Message on_ipc_request(const ipc::Message& request) {
     return exchange.reply;
 }
 
+// The window (pad2link-ui): brought to the front when it is open, started otherwise, from this
+// program's folder (installed) or the build tree's apps/ui (development).
+void open_window() {
+    if (HWND existing = FindWindowW(L"Pad2Link.Window", nullptr)) {
+        ShowWindow(existing, IsIconic(existing) ? SW_RESTORE : SW_SHOW);
+        SetForegroundWindow(existing);
+        return;
+    }
+    wchar_t self[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const fs::path folder = fs::path(self).parent_path();
+    for (const auto& candidate : {folder / L"pad2link-ui.exe", folder.parent_path() / L"ui" / L"pad2link-ui.exe"}) {
+        std::error_code ec;
+        if (fs::exists(candidate, ec)) {
+            AllowSetForegroundWindow(ASFW_ANY);  // the window comes to the front, as asked
+            const auto result = reinterpret_cast<INT_PTR>(
+                ShellExecuteW(nullptr, L"open", candidate.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            app.log.write(result > 32 ? "window opened" : "window: pad2link-ui did not start");
+            return;
+        }
+    }
+    app.log.write("window: pad2link-ui.exe not found next to the daemon");
+}
+
 void show_menu(int x, int y) {
     const auto s = current_view();
     HMENU menu = CreatePopupMenu();
@@ -600,6 +624,9 @@ void show_menu(int x, int y) {
     first_line = first_line.substr(0, first_line.find(L'\n'));
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, product_line().c_str());
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, first_line.c_str());
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuOpen, app.text->menu_open);
+    SetMenuDefaultItem(menu, kMenuOpen, FALSE);  // in bold: what a left click does
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (app.settings.auto_audio_switch ? MF_CHECKED : MF_UNCHECKED), kMenuAudioSwitch,
                 app.text->menu_audio_switch);
@@ -633,10 +660,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     switch (message) {
         case kTrayMessage:
             switch (LOWORD(lparam)) {
-                case WM_CONTEXTMENU:
-                case NIN_SELECT:
-                case NIN_KEYSELECT:
+                case WM_CONTEXTMENU:  // right click: the menu
                     show_menu(GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam));
+                    break;
+                case NIN_SELECT:  // left click (or Enter): the window
+                case NIN_KEYSELECT:
+                    open_window();
                     break;
                 default:
                     break;
@@ -675,6 +704,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     break;
                 case kMenuLogs:
                     ShellExecuteW(nullptr, L"open", app.log_directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    break;
+                case kMenuOpen:
+                    open_window();
                     break;
                 case kMenuQuit:
                     DestroyWindow(window);
