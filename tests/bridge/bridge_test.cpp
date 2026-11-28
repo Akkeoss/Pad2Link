@@ -360,7 +360,8 @@ TEST(Bridge, OpeningTheMicrophoneStreamsItsOpusPackets) {
     microphone(first);
     microphone(second);
     EXPECT_EQ(packets.load(), 1);
-    EXPECT_TRUE(f.bridge.stats().microphone);
+    // The bridge records the state just after the controller took the handler, on its command thread.
+    EXPECT_TRUE(wait_for([&] { return f.bridge.stats().microphone; }));
     EXPECT_EQ(f.bridge.stats().microphone_packets, 1u);
 
     ASSERT_FALSE(f.device.control(pad2link::usb_emu::SetupPacket{0x01, 0x0B, 0, 4, 0}, {}).stall);  // closed
@@ -368,7 +369,7 @@ TEST(Bridge, OpeningTheMicrophoneStreamsItsOpusPackets) {
         std::lock_guard lock(f.controller.mutex);
         return !f.controller.microphone;
     }));
-    EXPECT_FALSE(f.bridge.stats().microphone);
+    EXPECT_TRUE(wait_for([&] { return !f.bridge.stats().microphone; }));
 }
 
 TEST(Bridge, TheAudioStaysOnWhileTheMicrophoneIsOpen) {
