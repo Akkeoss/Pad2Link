@@ -1,5 +1,6 @@
 // The controller: its information sheet (connection, firmware, serial number hidden until asked,
-// battery, jack, stick calibration) from the daemon's status, then Identify and Switch off.
+// battery, jack, stick calibration, paired host) from the daemon's status, Identify and Switch off,
+// and pairing with this PC (also without a controller connected, to pair a new one).
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -32,6 +33,36 @@ std::string masked(const std::string& serial) {
     return out;
 }
 
+// Pairing with this PC: the state of a request, or the button with what it means.
+void draw_pairing(PageContext& c, const StatusSnapshot& status) {
+    const Strings& t = c.text;
+    const float s = c.scale;
+    const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::TextUnformatted(t.pairing);
+    if (status.link == "usb") {
+        help_text(t.pairing_usb);
+    } else if (status.pairing == "waiting") {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.pairing_waiting);
+        if (button(t.cancel)) {
+            c.link.send("pair_cancel");
+        }
+        help_text(t.pairing_waiting_text);
+    } else if (status.host == "this_pc") {
+        help_text(t.pairing_this_pc);
+    } else {
+        if (status.pairing == "failed" || status.pairing == "expired") {
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s",
+                               status.pairing == "failed" ? t.pairing_failed : t.pairing_expired);
+        }
+        if (button(t.pair)) {
+            c.link.send("pair");
+        }
+        help_text(status.host == "other" ? t.pairing_other : t.pairing_text);
+    }
+    ImGui::PopTextWrapPos();
+}
+
 }  // namespace
 
 void draw_controller_page(PageContext& c) {
@@ -41,8 +72,14 @@ void draw_controller_page(PageContext& c) {
     const bool connected = status.daemon && status.link != "none";
 
     page_title(c, t.controller);
-    if (!connected) {
-        help_text(!status.daemon ? t.no_daemon : t.waiting);
+    if (!status.daemon) {
+        help_text(t.no_daemon);
+        return;
+    }
+    if (!connected) {  // pairing a new controller stays possible
+        help_text(t.waiting);
+        ImGui::Dummy(ImVec2(0, 24 * s));
+        draw_pairing(c, status);
         return;
     }
     ImGui::Dummy(ImVec2(0, 10 * s));
@@ -62,6 +99,9 @@ void draw_controller_page(PageContext& c) {
         row(t.info_link, status.link == "usb" ? t.usb : t.bluetooth);
         if (status.link == "bluetooth") {
             row(t.info_address, status.address);
+            if (!status.host.empty()) {
+                row(t.pairing, status.host == "this_pc" ? t.host_this_pc : status.host == "other" ? t.host_other : t.host_none);
+            }
         }
         row(t.info_type, status.controller_type >= 0 ? type_name(status.controller_type, t) : "");
         row(t.info_firmware, status.firmware);
@@ -116,6 +156,11 @@ void draw_controller_page(PageContext& c) {
     }
     help_text(bluetooth ? t.power_off_text : t.power_off_usb);
     ImGui::PopTextWrapPos();
+    // Already paired with this PC: the sheet says so and there is nothing to do.
+    if (status.host != "this_pc" || status.pairing == "waiting" || status.link == "usb") {
+        ImGui::Dummy(ImVec2(0, 24 * s));
+        draw_pairing(c, status);
+    }
 }
 
 }  // namespace pad2link::ui

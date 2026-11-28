@@ -130,6 +130,8 @@ void DaemonLink::refresh() {
         if (reply && ipc::get(*reply, "ok") == "1") {
             s.daemon = true;
             s.link = ipc::get(*reply, "link").value_or("none");
+            s.host = ipc::get(*reply, "host").value_or("");
+            s.pairing = ipc::get(*reply, "pairing").value_or("idle");
             s.state = ipc::get(*reply, "state").value_or("");
             if (const auto battery = ipc::get(*reply, "battery")) {
                 s.battery = std::atoi(battery->c_str());

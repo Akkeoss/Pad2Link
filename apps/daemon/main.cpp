@@ -456,10 +456,30 @@ ipc::Message settings_reply() {
             {"language", app.settings.language}};
 }
 
+// A pairing asked from the window and the connected controller's host (Bluetooth session).
+void add_pairing(ipc::Message& m) {
+    BleSessionStatus b;
+    {
+        std::lock_guard lock(app.mutex);
+        b = app.status;
+    }
+    using Pairing = BleSessionStatus::Pairing;
+    m.emplace_back("pairing", b.pairing == Pairing::Waiting  ? "waiting"
+                              : b.pairing == Pairing::Done    ? "done"
+                              : b.pairing == Pairing::Failed  ? "failed"
+                              : b.pairing == Pairing::Expired ? "expired"
+                                                              : "idle");
+    using Host = BleSessionStatus::Host;
+    if (b.state == BleSessionStatus::State::Connected && b.host != Host::Unknown) {
+        m.emplace_back("host", b.host == Host::ThisPc ? "this_pc" : b.host == Host::Other ? "other" : "none");
+    }
+}
+
 ipc::Message status_reply() {
     const auto v = current_view();
     ipc::Message m = {{"ok", "1"}, {"version", pad2link::kVersion}};
     const auto flag = [&m](const char* key, bool on) { m.emplace_back(key, on ? "1" : "0"); };
+    add_pairing(m);
     switch (v.link) {
         case View::Link::None:
             m.emplace_back("link", "none");
@@ -748,6 +768,17 @@ ipc::Message answer(const ipc::Message& request) {
         }
         app.log.write("power off asked by a client");
         return app.session->power_off() ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", "no controller connected"}};
+    }
+    if (command == "pair") {
+        if (current_view().link == View::Link::Usb) {
+            return {{"ok", "0"}, {"error", "unplug the cable to pair over Bluetooth"}};
+        }
+        app.session->request_pairing();
+        return {{"ok", "1"}};
+    }
+    if (command == "pair_cancel") {
+        app.session->cancel_pairing();
+        return {{"ok", "1"}};
     }
     if (command == "status") {
         return status_reply();

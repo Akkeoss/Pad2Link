@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <mutex>
+#include <random>
 #include <thread>
 
 #include "pad2link/audio_win/headset_streamer.hpp"
@@ -19,6 +20,7 @@
 #include "pad2link/bridge/pcm_fifo.hpp"
 #include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/ids.hpp"
+#include "pad2link/protocol/pairing_zone.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/usb_presence.hpp"
 #include "pad2link/transport/setup.hpp"
@@ -94,6 +96,10 @@ struct BleSession::Impl {
     bridge::Bridge::InputHandler imu_handler;
     bridge::Bridge* active = nullptr;  // the connected controller's bridge, under `mutex`
     std::uint8_t player_leds = 0x01;
+    std::uint64_t this_pc = 0;  // the Bluetooth adapter's address: the host to pair with
+    // The pairing request, under `mutex` (copied into each published status).
+    BleSessionStatus::Pairing pairing = BleSessionStatus::Pairing::Idle;
+    Clock::time_point pairing_deadline{};
 
     void log(const std::string& message) {
         LogHandler handler;
@@ -112,6 +118,7 @@ struct BleSession::Impl {
         {
             std::lock_guard lock(mutex);
             change(current);
+            current.pairing = pairing;
             copy = current;
             handler = status_handler;
         }
@@ -130,6 +137,94 @@ struct BleSession::Impl {
 
     enum class End { Stopped, Disconnected, Failed };
 
+    void set_pairing(BleSessionStatus::Pairing state) {
+        {
+            std::lock_guard lock(mutex);
+            pairing = state;
+        }
+        publish([](BleSessionStatus&) {});
+    }
+
+    // A request nobody answered within kPairingWait.
+    void expire_pairing() {
+        bool expired = false;
+        {
+            std::lock_guard lock(mutex);
+            if (pairing == BleSessionStatus::Pairing::Waiting && Clock::now() > pairing_deadline) {
+                pairing = BleSessionStatus::Pairing::Expired;
+                expired = true;
+            }
+        }
+        if (expired) {
+            log("pairing: no controller came in SYNC mode, request expired");
+            publish([](BleSessionStatus&) {});
+        }
+    }
+
+    // The controller's host, from its pairing zone (read-only).
+    void read_host(transport::Transport& ble) {
+        const auto zone = transport::read_pairing_info(ble);
+        const auto parsed = zone ? proto::parse_pairing_zone(*zone) : std::nullopt;
+        auto host = BleSessionStatus::Host::Unknown;
+        std::uint64_t other = 0;
+        if (parsed) {
+            if (parsed->host_count == 0) {
+                host = BleSessionStatus::Host::None;
+            } else if (parsed->knows(proto::from_u64(this_pc))) {
+                host = BleSessionStatus::Host::ThisPc;
+            } else {
+                host = BleSessionStatus::Host::Other;
+                other = proto::to_u64(parsed->hosts[0].address);
+            }
+        }
+        log(host == BleSessionStatus::Host::ThisPc ? "pairing zone: paired with this PC"
+            : host == BleSessionStatus::Host::Other ? "pairing zone: paired with " + format_address(other) +
+                                                         " (a button press reconnects it there)"
+            : host == BleSessionStatus::Host::None  ? "pairing zone: not paired"
+                                                    : "pairing zone: unreadable");
+        publish([&](BleSessionStatus& st) {
+            st.host = host;
+            st.other_host = other;
+        });
+    }
+
+    // A pending request, with the connected controller: Nintendo pairing unless this PC already
+    // is its host. Commands go one at a time through the transport, the bridge's included.
+    void pair_if_asked(transport::Transport& ble) {
+        expire_pairing();
+        BleSessionStatus::Host host = BleSessionStatus::Host::Unknown;
+        {
+            std::lock_guard lock(mutex);
+            if (pairing != BleSessionStatus::Pairing::Waiting) {
+                return;
+            }
+            host = current.host;
+        }
+        if (host == BleSessionStatus::Host::ThisPc) {
+            log("pairing: the controller is already paired with this PC");
+            set_pairing(BleSessionStatus::Pairing::Done);
+            return;
+        }
+        const auto key = [] {
+            std::random_device device;
+            proto::Key128 k{};
+            for (auto& byte : k) {
+                byte = static_cast<std::uint8_t>(device() & 0xFF);
+            }
+            return k;
+        };
+        log("pairing: Nintendo pairing with this PC (asked from the window)");
+        const auto result = transport::pair_with_host(ble, proto::from_u64(this_pc), key(), key());
+        if (result.complete()) {
+            log("pairing: done, a button press now reconnects the controller to this PC");
+            read_host(ble);
+            set_pairing(BleSessionStatus::Pairing::Done);
+        } else {
+            log("pairing: incomplete (" + ble.last_error() + ")");
+            set_pairing(BleSessionStatus::Pairing::Failed);
+        }
+    }
+
     // One connection, from the connection to its end.
     End connect_once(std::uint64_t address, const std::function<bool()>& stopping) {
         std::string why;
@@ -143,6 +238,8 @@ struct BleSession::Impl {
         const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(options.player, 1, 8) - 1)];
         const auto init = transport::initialize_ble(*ble, pattern);
         log("Bluetooth start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) + " commands answered");
+        read_host(*ble);
+        pair_if_asked(*ble);  // asked from the window, then SYNC pressed
         const double interval = ble->connection_interval_ms().value_or(0);
         if (options.low_latency.value_or(interval > 10.0)) {
             ble->request_low_latency();
@@ -316,6 +413,7 @@ struct BleSession::Impl {
                 break;
             }
             std::this_thread::sleep_for(50ms);
+            pair_if_asked(*ble);  // asked while this controller is connected
             const auto now = Clock::now();
             const auto now_stats = bridge.stats();
             const auto reports = now_stats.reports;
@@ -494,6 +592,20 @@ bool BleSession::power_off() {
 
 void BleSession::set_keep_headset_ready(bool keep) { impl_->keep_headset_ready = keep; }
 
+void BleSession::request_pairing() {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->pairing_deadline = Clock::now() + kPairingWait;
+    }
+    impl_->log("pairing: asked from the window, waiting for a controller (SYNC) or pairing the connected one");
+    impl_->set_pairing(BleSessionStatus::Pairing::Waiting);
+}
+
+void BleSession::cancel_pairing() {
+    impl_->log("pairing: cancelled");
+    impl_->set_pairing(BleSessionStatus::Pairing::Idle);
+}
+
 void BleSession::on_status(StatusHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->status_handler = std::move(handler);
@@ -508,6 +620,7 @@ bool BleSession::run(const std::function<bool()>& stopping) {
         d.publish([](BleSessionStatus& s) { s.state = BleSessionStatus::State::Stopped; });
         return false;
     }
+    d.this_pc = adapter->address;
     bool connected_once = false;
     // The cable plugged in: the USB session has the controller (its start-up drops Bluetooth), no
     // scanning meanwhile. Checked at most once a second (PnP queries).
@@ -545,7 +658,10 @@ bool BleSession::run(const std::function<bool()>& stopping) {
         const auto timeout = d.options.scan_seconds > 0 ? std::chrono::milliseconds(static_cast<long long>(d.options.scan_seconds * 1000))
                                                         : std::chrono::milliseconds(std::chrono::hours(24 * 365));
         const auto found =
-            ble_win::scan_for_controller(timeout, adapter->address, why, [&] { return stopping() || cable(); });
+            ble_win::scan_for_controller(timeout, adapter->address, why, [&] {
+                d.expire_pairing();
+                return stopping() || cable();
+            });
         if (!found) {
             if (stopping()) {
                 break;

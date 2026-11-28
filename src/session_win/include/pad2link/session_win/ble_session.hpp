@@ -4,6 +4,7 @@
 // again. Shared by the daemon and `pad2link-cli bridge`. Windows only.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -47,6 +48,15 @@ struct BleSessionStatus {
     double report_hz = 0;
     usb_emu::LatencySummary latency;  // Bluetooth notification -> virtual controller -> host
     bridge::Bridge::Stats bridge;  // battery, jack, headset and microphone streams...
+
+    // The connected controller's host, from its pairing zone (read-only, at the connection): it
+    // keeps one, which a button press reconnects to.
+    enum class Host { Unknown, ThisPc, Other, None };
+    Host host = Host::Unknown;
+    std::uint64_t other_host = 0;  // its address, when Other
+    // A pairing asked with request_pairing(), kept across connections.
+    enum class Pairing { Idle, Waiting, Done, Failed, Expired };
+    Pairing pairing = Pairing::Idle;
 };
 
 [[nodiscard]] std::string format_address(std::uint64_t address);
@@ -79,6 +89,13 @@ public:
     void on_status(StatusHandler handler);
 
     void set_keep_headset_ready(bool keep);
+
+    // Nintendo pairing with this PC: at once if the connected controller's host is not this PC,
+    // otherwise the next controller that connects (pressing its SYNC button) within kPairingWait.
+    // The controller keeps one host: a console it was paired with will have to pair it again.
+    static constexpr std::chrono::minutes kPairingWait{3};
+    void request_pairing();
+    void cancel_pairing();
 
     // Blocks until `stopping()` is true (polled every 50 ms) or, without reconnect, the first
     // connection ends or the scan times out. False when it could not even start (no Bluetooth

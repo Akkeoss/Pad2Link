@@ -42,6 +42,8 @@ struct StatusSnapshot {
     // The controller's identity (empty until read).
     std::string address, firmware, dsp, bt_patch, serial;
     int controller_type = -1;
+    std::string host;     // the controller's paired host: this_pc, other, none (Bluetooth, when read)
+    std::string pairing;  // a pairing asked from the window: idle, waiting, done, failed, expired
 };
 
 struct SettingsSnapshot {

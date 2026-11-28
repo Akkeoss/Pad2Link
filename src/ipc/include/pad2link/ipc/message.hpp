@@ -4,7 +4,8 @@
 // carry "command"; replies carry "ok" (1 or 0) and, when 0, "error". Portable, no OS headers.
 //
 // Requests (flags are 0 or 1):
-//   command=status    -> version, link (none|bluetooth|usb);
+//   command=status    -> version, pairing (idle|waiting|done|failed|expired), link
+//                        (none|bluetooth|usb);
 //                        no link: state (starting|scanning|stopped);
 //                        a link: battery (percent, when known) and charging, jack
 //                        (none|headphones|headset, when known), audio_switched (Windows' default
@@ -13,7 +14,11 @@
 //                        Bluetooth: address, attached (the virtual controller), headset_stream,
 //                        microphone, connection_interval_ms, report_hz;
 //                        when read: firmware, dsp, bt_patch (x.y.z), controller_type, serial,
-//                        stick_l_source / stick_r_source (factory|user)
+//                        stick_l_source / stick_r_source (factory|user), host (this_pc|other|
+//                        none: the controller's paired host, Bluetooth)
+//   command=pair      -> ok: Nintendo pairing with this PC, at once for the connected controller,
+//                        or the next one in SYNC mode within 3 minutes (not over USB)
+//   command=pair_cancel -> ok
 //   command=identify  -> ok: the controller blinks its LEDs and vibrates three times
 //   command=power_off -> ok: 06/02 sent (Bluetooth only)
 //   command=rumble_test -> ok: the left motor, then the right one

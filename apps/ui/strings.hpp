@@ -61,6 +61,20 @@ struct Strings {
     const char* power_off;
     const char* power_off_text;
     const char* power_off_usb;
+    const char* pairing;  // the section's title and the sheet's row
+    const char* host_this_pc;
+    const char* host_other;
+    const char* host_none;
+    const char* pair;
+    const char* pairing_text;
+    const char* pairing_other;
+    const char* pairing_this_pc;
+    const char* pairing_waiting;
+    const char* pairing_waiting_text;
+    const char* cancel;
+    const char* pairing_failed;
+    const char* pairing_expired;
+    const char* pairing_usb;
     // Audio
     const char* audio;  // the page's title
     const char* windows_output;
@@ -193,6 +207,22 @@ inline const Strings kFrench{
     "Éteindre la manette",
     "Un appui sur un bouton la rallume.",
     "Branchée par câble, la manette reste allumée.",
+    "Appairage",
+    "ce PC",
+    "un autre appareil",
+    "aucun",
+    "Appairer avec ce PC",
+    "Appuie ensuite sur le bouton SYNC, sur le dessus de la manette. Elle ne garde qu'un appareil : une "
+    "console avec laquelle elle était appairée devra l'appairer de nouveau.",
+    "Cette manette est appairée avec un autre appareil (une console ?) : un appui sur un bouton la reconnecte "
+    "à lui. L'appairer avec ce PC le remplace, et la console devra l'appairer de nouveau.",
+    "Cette manette est appairée avec ce PC : un appui sur n'importe quel bouton la reconnecte.",
+    "Appuie sur le bouton SYNC, sur le dessus de la manette…",
+    "Une manette déjà connectée est appairée tout de suite. L'attente dure trois minutes.",
+    "Annuler",
+    "L'appairage n'a pas abouti : réessaie, la manette près du PC.",
+    "Aucune manette n'est arrivée en mode SYNC : réessaie.",
+    "L'appairage Bluetooth se fait câble débranché.",
     "Audio",
     "Sortie de Windows",
     "Sur la manette",
@@ -335,6 +365,22 @@ inline const Strings kEnglish{
     "Switch the controller off",
     "Press a button to switch it on again.",
     "Plugged in by cable, the controller stays on.",
+    "Pairing",
+    "this PC",
+    "another device",
+    "none",
+    "Pair with this PC",
+    "Then press the SYNC button on top of the controller. It keeps one device only: a console it was "
+    "paired with will have to pair it again.",
+    "This controller is paired with another device (a console?): a button press reconnects it there. "
+    "Pairing it with this PC replaces that device, and the console will have to pair it again.",
+    "This controller is paired with this PC: any button reconnects it.",
+    "Press the SYNC button on top of the controller…",
+    "A controller already connected is paired at once. The wait lasts three minutes.",
+    "Cancel",
+    "Pairing did not complete: try again with the controller near the PC.",
+    "No controller came in SYNC mode: try again.",
+    "Bluetooth pairing is done with the cable unplugged.",
     "Audio",
     "Windows output",
     "On the controller",

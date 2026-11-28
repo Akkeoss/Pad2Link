@@ -83,6 +83,7 @@ int cmd_daemon(int argc, char** argv) {
                              "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n"
                              "       pad2link-cli daemon set language auto|fr|en\n"
                              "       pad2link-cli daemon identify|power_off|rumble_test\n"
+                             "       pad2link-cli daemon pair|pair_cancel   (Nintendo pairing with this PC)\n"
                              "       pad2link-cli daemon watch [--seconds N]   (the input states it pushes, with the motion)\n");
         return 2;
     };
@@ -96,7 +97,7 @@ int cmd_daemon(int argc, char** argv) {
     }
     ipc::Message request;
     if ((what == "status" || what == "settings" || what == "diagnostic" || what == "identify" || what == "power_off" ||
-         what == "rumble_test") &&
+         what == "rumble_test" || what == "pair" || what == "pair_cancel") &&
         argc == 3) {
         request = {{"command", std::string(what)}};
     } else if (what == "set" && argc == 5) {
