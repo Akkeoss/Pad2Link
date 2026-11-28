@@ -52,6 +52,10 @@ enum class Removal {
 // Administrator only. False with `error` on failure.
 bool write_fast_link(const FastLink& link, std::string& error);
 Removal remove_fast_link(std::uint64_t adapter, std::uint64_t device, std::string& error);
+// Every fast link Pad2Link wrote (its mark), whatever the controller and the adapter: for the
+// uninstaller. Returns how many devices were cleaned, or -1 with `error`; `restart_needed` when
+// Windows kept one of the pairings until it restarts.
+int remove_all_fast_links(std::string& error, bool& restart_needed);
 
 // The request the daemon leaves for the elevated helper (pad2link-fastlink), "key=value" lines.
 [[nodiscard]] std::string encode_fast_link(const FastLink& link);

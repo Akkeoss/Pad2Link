@@ -51,6 +51,7 @@ if(WIN32)
     add_subdirectory(apps/ui_host)
     add_subdirectory(apps/ui)
     add_subdirectory(apps/fastlink)
+    add_subdirectory(apps/setup)
 endif()
 
 if(PAD2LINK_BUILD_TESTS)

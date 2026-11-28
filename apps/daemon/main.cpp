@@ -1139,7 +1139,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // long as the process.
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Pad2Link.Daemon");
     if (single == nullptr || GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(nullptr, app.text->already_running, app.text->app, MB_OK | MB_ICONINFORMATION);
+        // Started again (the Start menu's shortcut): the window, as the icon's click would.
+        open_window();
         return 0;
     }
 

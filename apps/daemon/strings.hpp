@@ -23,7 +23,6 @@ struct Strings {
     const wchar_t* menu_headset_ready;
     const wchar_t* menu_logs;
     const wchar_t* menu_quit;
-    const wchar_t* already_running;
 };
 
 inline const Strings kFrench{
@@ -46,7 +45,6 @@ inline const Strings kFrench{
     L"Garder la sortie casque prête (son instantané)",
     L"Ouvrir le dossier des journaux",
     L"Quitter Pad2Link",
-    L"Pad2Link est déjà lancé (voir la zone de notification).",
 };
 
 inline const Strings kEnglish{
@@ -69,7 +67,6 @@ inline const Strings kEnglish{
     L"Keep the headset output ready (instant sound)",
     L"Open the log folder",
     L"Quit Pad2Link",
-    L"Pad2Link is already running (see the notification area).",
 };
 
 }  // namespace pad2link::daemon

@@ -12,6 +12,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace pad2link::session_win {
@@ -247,6 +249,57 @@ Removal remove_fast_link(std::uint64_t adapter, std::uint64_t device, std::strin
     }
     error.clear();
     return unpairing == Unpairing::Failed ? Removal::RestartNeeded : Removal::Removed;
+}
+
+int remove_all_fast_links(std::string& error, bool& restart_needed) {
+    restart_needed = false;
+    HKEY devices = nullptr;
+    const std::wstring path = std::wstring(kParameters) + L"\\Devices";
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &devices) != ERROR_SUCCESS) {
+        return 0;  // no Bluetooth device ever seen
+    }
+    // The marked devices and, under each, the adapters it has entries for (ServicesFor<adapter>).
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> targets;
+    wchar_t name[64];
+    for (DWORD i = 0;; ++i) {
+        DWORD length = 64;
+        if (RegEnumKeyExW(devices, i, name, &length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) {
+            break;
+        }
+        const std::wstring device_name = name;
+        if (device_name.size() != 12 || !read_dword(path + L"\\" + device_name, kMark)) {
+            continue;
+        }
+        const std::uint64_t device = std::wcstoull(device_name.c_str(), nullptr, 16);
+        HKEY entry = nullptr;
+        if (RegOpenKeyExW(devices, device_name.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &entry) != ERROR_SUCCESS) {
+            continue;
+        }
+        for (DWORD j = 0;; ++j) {
+            wchar_t sub[64];
+            DWORD sub_length = 64;
+            if (RegEnumKeyExW(entry, j, sub, &sub_length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) {
+                break;
+            }
+            const std::wstring sub_name = sub;
+            constexpr std::wstring_view kPrefix = L"ServicesFor";
+            if (sub_name.size() == kPrefix.size() + 12 && sub_name.compare(0, kPrefix.size(), kPrefix) == 0) {
+                targets.emplace_back(std::wcstoull(sub_name.c_str() + kPrefix.size(), nullptr, 16), device);
+            }
+        }
+        RegCloseKey(entry);
+    }
+    RegCloseKey(devices);
+    int cleaned = 0;
+    for (const auto& [adapter, device] : targets) {
+        const Removal removal = remove_fast_link(adapter, device, error);
+        if (removal == Removal::Failed) {
+            return -1;
+        }
+        restart_needed = restart_needed || removal == Removal::RestartNeeded;
+        ++cleaned;
+    }
+    return cleaned;
 }
 
 std::string encode_fast_link(const FastLink& link) {
