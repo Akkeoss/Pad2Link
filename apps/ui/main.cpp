@@ -100,7 +100,7 @@ void apply_style(float scale) {
     ImGui::GetStyle() = style;
 }
 
-enum class Page { Test, Preferences };
+enum class Page { Controller, Test, Preferences };
 
 // The navigation column: one row per page, the current one marked like Steam's lists.
 void draw_navigation(Page& page, const ui::Strings& t, float s) {
@@ -112,7 +112,7 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
     const struct {
         Page page;
         const char* label;
-    } rows[] = {{Page::Test, t.nav_test}, {Page::Preferences, t.nav_preferences}};
+    } rows[] = {{Page::Controller, t.nav_controller}, {Page::Test, t.nav_test}, {Page::Preferences, t.nav_preferences}};
     const float height = 38 * s;
     for (const auto& row : rows) {
         const ImVec2 at(origin.x, ImGui::GetCursorScreenPos().y);
@@ -228,7 +228,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     ui::DaemonLink link;
     link.start();
-    Page page = Page::Test;
+    Page page = Page::Controller;
 
     bool running = true;
     while (running) {
@@ -278,6 +278,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         ImGui::SameLine(0, 0);
         ImGui::BeginChild("##page", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
         switch (page) {
+            case Page::Controller:
+                ui::draw_controller_page(context);
+                break;
             case Page::Test:
                 ui::draw_test_page(context, view);
                 break;

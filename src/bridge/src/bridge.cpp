@@ -76,6 +76,8 @@ struct Bridge::Impl {
     bool microphone_on = false;              // command thread only
     bool audio_off = false;  // command thread only: we sent 18/04 00, which silences the microphone too
     std::optional<bool> usb_audio_request;  // newest wins (set_usb_audio)
+    std::optional<std::uint8_t> identify_request;  // the player LEDs to come back to
+    bool power_off_request = false;
     bool usb_audio = false;                 // command thread only
     MicrophoneHandler microphone_handler;
     proto::MicAssembler assembler;  // transport thread, reset before each start
@@ -246,6 +248,22 @@ struct Bridge::Impl {
         std::lock_guard lock(stats_mutex);
         counters.left_stick = cached_stick(proto::flash::kUserLeftStick, proto::flash::kFactoryLeftStick);
         counters.right_stick = cached_stick(proto::flash::kUserRightStick, proto::flash::kFactoryRightStick);
+        counters.left_stick_user = cached_user_stick(proto::flash::kUserLeftStick);
+        counters.right_stick_user = cached_user_stick(proto::flash::kUserRightStick);
+        if (firmware_info) {
+            counters.firmware = proto::parse_firmware_info_response(*firmware_info);
+        }
+        if (const auto it = flash_cache.find(proto::flash::kFactoryInfo); it != flash_cache.end()) {
+            if (const auto block = proto::parse_flash_block_response(it->second)) {
+                counters.serial = proto::parse_serial_number(*block);
+            }
+        }
+    }
+
+    bool cached_user_stick(std::uint32_t user) const {
+        const auto it = flash_cache.find(user);
+        const auto block = it == flash_cache.end() ? std::nullopt : proto::parse_flash_block_response(it->second);
+        return block && proto::parse_user_stick_block(*block).has_value();
     }
 
     // A stick's calibration from the cached blocks: the user's when it has one, the factory's otherwise.
@@ -389,7 +407,7 @@ struct Bridge::Impl {
         while (running) {
             wake.wait(lock, [this] {
                 return !running || !commands.empty() || headset_request.has_value() || microphone_request.has_value() ||
-                       usb_audio_request.has_value();
+                       usb_audio_request.has_value() || identify_request.has_value() || power_off_request;
             });
             while (running && !commands.empty()) {
                 Bytes command = std::move(commands.front());
@@ -419,7 +437,44 @@ struct Bridge::Impl {
                 apply_microphone(open);
                 lock.lock();
             }
+            if (running && identify_request) {
+                const std::uint8_t leds = *identify_request;
+                identify_request.reset();
+                lock.unlock();
+                apply_identify(leds);
+                lock.lock();
+            }
+            if (running && power_off_request) {
+                power_off_request = false;
+                lock.unlock();
+                if (controller.connected()) {
+                    const auto response = controller.command(proto::make_power_off(proto::Transport::Bluetooth).view(),
+                                                             kPrefetchTimeoutMs);
+                    log(std::string("06/02 (power off) sent") + (response ? ", answered" : ", no answer"));
+                }
+                lock.lock();
+            }
         }
+    }
+
+    // LEDs all on and a buzz, then off, three times; the player LEDs back.
+    void apply_identify(std::uint8_t player_leds) {
+        const auto bt = proto::Transport::Bluetooth;
+        proto::HdRumble on;
+        on.high_amp = on.low_amp = proto::scale_rumble_amplitude(0x8000);
+        const proto::HdRumble off;
+        for (int i = 0; i < 3 && controller.connected(); ++i) {
+            (void)controller.command(proto::make_player_leds(bt, 0x0F).view(), kPrefetchTimeoutMs);
+            for (int t = 0; t < 15; ++t) {  // the controller wants the rumble refreshed
+                controller.rumble(on, on);
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            controller.rumble(off, off);
+            (void)controller.command(proto::make_player_leds(bt, 0x00).view(), kPrefetchTimeoutMs);
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        }
+        (void)controller.command(proto::make_player_leds(bt, player_leds).view(), kPrefetchTimeoutMs);
+        log("identify: LEDs blinked, three buzzes");
     }
 
     void rumble_loop() {
@@ -548,6 +603,22 @@ void Bridge::set_usb_audio(bool usb) {
 }
 
 void Bridge::on_input(InputHandler handler) { impl_->input_handler = std::move(handler); }
+
+void Bridge::identify(std::uint8_t player_leds) {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->identify_request = player_leds;
+    }
+    impl_->wake.notify_all();
+}
+
+void Bridge::power_off() {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->power_off_request = true;
+    }
+    impl_->wake.notify_all();
+}
 
 void Bridge::on_microphone(MicrophoneHandler handler) {
     std::lock_guard lock(impl_->stats_mutex);

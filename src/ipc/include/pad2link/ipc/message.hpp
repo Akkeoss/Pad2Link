@@ -11,7 +11,11 @@
 //                        devices are on the controller), stick_l and stick_r (calibration: x
 //                        neutral,max,min,y neutral,max,min, when read);
 //                        Bluetooth: address, attached (the virtual controller), headset_stream,
-//                        microphone, connection_interval_ms, report_hz
+//                        microphone, connection_interval_ms, report_hz;
+//                        when read: firmware, dsp, bt_patch (x.y.z), controller_type, serial,
+//                        stick_l_source / stick_r_source (factory|user)
+//   command=identify  -> ok: the controller blinks its LEDs and vibrates three times
+//   command=power_off -> ok: 06/02 sent (Bluetooth only)
 //   command=settings  -> auto_audio_switch, keep_headset_ready, start_with_windows, language
 //                        (auto|fr|en: the window's and the icon's)
 //   command=set, name=<a settings key>, value=0|1 (language: auto|fr|en) -> the new settings

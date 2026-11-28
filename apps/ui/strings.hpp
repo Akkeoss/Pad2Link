@@ -7,6 +7,7 @@ namespace pad2link::ui {
 
 struct Strings {
     // Navigation
+    const char* nav_controller;
     const char* nav_test;
     const char* nav_preferences;
     // Test the inputs
@@ -23,6 +24,32 @@ struct Strings {
     const char* no_daemon;
     const char* waiting;   // the daemon runs, no controller yet
     const char* no_input;  // connected, no input states (an older daemon?)
+    // Controller
+    const char* info_link;
+    const char* info_address;
+    const char* info_firmware;
+    const char* info_dsp;
+    const char* info_bt_patch;
+    const char* info_type;
+    const char* info_serial;
+    const char* info_battery;
+    const char* info_jack;
+    const char* info_calibration;
+    const char* jack_none;
+    const char* jack_headphones;
+    const char* jack_headset;
+    const char* calibration_factory;
+    const char* calibration_user;
+    const char* left;
+    const char* right;
+    const char* show;
+    const char* hide;
+    const char* unknown;
+    const char* identify;
+    const char* identify_text;
+    const char* power_off;
+    const char* power_off_text;
+    const char* power_off_usb;
     // Preferences
     const char* preferences;
     const char* language_title;
@@ -45,6 +72,7 @@ struct Strings {
 };
 
 inline const Strings kFrench{
+    "Manette",
     "Tester les entrées",
     "Préférences",
     "Nintendo Switch 2 Pro Controller",
@@ -60,6 +88,31 @@ inline const Strings kFrench{
     "Pad2Link ne tourne pas en arrière-plan : lance-le (icône de la zone de notification).",
     "En attente de la manette : appuie sur un bouton.",
     "Les entrées n'arrivent pas : redémarre Pad2Link.",
+    "Connexion",
+    "Adresse Bluetooth",
+    "Firmware",
+    "DSP audio",
+    "Patch Bluetooth",
+    "Type",
+    "Numéro de série",
+    "Batterie",
+    "Prise jack",
+    "Calibration des sticks",
+    "Rien de branché",
+    "Casque sans micro",
+    "Casque avec micro",
+    "usine",
+    "personnalisée",
+    "gauche",
+    "droit",
+    "Afficher",
+    "Masquer",
+    "inconnu",
+    "Identifier",
+    "La manette vibre trois fois et ses LED clignotent, pour la reconnaître.",
+    "Éteindre la manette",
+    "Un appui sur un bouton la rallume.",
+    "Branchée par câble, la manette reste allumée.",
     "Préférences",
     "Langue",
     "La fenêtre et le menu de l'icône suivent ce choix.",
@@ -93,6 +146,7 @@ inline const Strings kFrench{
 };
 
 inline const Strings kEnglish{
+    "Controller",
     "Test inputs",
     "Preferences",
     "Nintendo Switch 2 Pro Controller",
@@ -108,6 +162,31 @@ inline const Strings kEnglish{
     "Pad2Link is not running in the background: start it (notification area icon).",
     "Waiting for the controller: press a button.",
     "No input arrives: restart Pad2Link.",
+    "Connection",
+    "Bluetooth address",
+    "Firmware",
+    "Audio DSP",
+    "Bluetooth patch",
+    "Type",
+    "Serial number",
+    "Battery",
+    "Jack",
+    "Stick calibration",
+    "Nothing plugged in",
+    "Headphones without a microphone",
+    "Headset with a microphone",
+    "factory",
+    "custom",
+    "left",
+    "right",
+    "Show",
+    "Hide",
+    "unknown",
+    "Identify",
+    "The controller vibrates three times and blinks its LEDs, so that you can tell which one it is.",
+    "Switch the controller off",
+    "Press a button to switch it on again.",
+    "Plugged in by cable, the controller stays on.",
     "Preferences",
     "Language",
     "The window and the icon's menu follow this choice.",

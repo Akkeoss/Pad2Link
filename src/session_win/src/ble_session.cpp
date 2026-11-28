@@ -94,6 +94,8 @@ struct BleSession::Impl {
     LogHandler log_handler;
     StatusHandler status_handler;
     bridge::Bridge::InputHandler input_handler;
+    bridge::Bridge* active = nullptr;  // the connected controller's bridge, under `mutex`
+    std::uint8_t player_leds = 0x01;
 
     void log(const std::string& message) {
         LogHandler handler;
@@ -161,6 +163,8 @@ struct BleSession::Impl {
         {
             std::lock_guard lock(mutex);
             bridge.on_input(input_handler);
+            active = &bridge;
+            player_leds = pattern;
         }
 
         // Headphones: the host's PCM (one 192-byte packet per ms) -> FIFO -> software volume ->
@@ -413,6 +417,10 @@ struct BleSession::Impl {
             log("controller disconnected: " + ble->last_error());
             withdraw();  // Windows sees the virtual controller unplugged at once
         }
+        {
+            std::lock_guard lock(mutex);
+            active = nullptr;
+        }
         bridge.stop();  // stops the headset stream too
         withdraw();
         timeEndPeriod(1);
@@ -433,6 +441,24 @@ void BleSession::on_log(LogHandler handler) {
 void BleSession::on_input(bridge::Bridge::InputHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->input_handler = std::move(handler);
+}
+
+bool BleSession::identify() {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->active == nullptr) {
+        return false;
+    }
+    impl_->active->identify(impl_->player_leds);
+    return true;
+}
+
+bool BleSession::power_off() {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->active == nullptr) {
+        return false;
+    }
+    impl_->active->power_off();
+    return true;
 }
 
 void BleSession::set_keep_headset_ready(bool keep) { impl_->keep_headset_ready = keep; }

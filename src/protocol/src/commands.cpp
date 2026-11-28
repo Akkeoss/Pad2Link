@@ -38,6 +38,11 @@ CommandBuffer make_play_vibration_sample(Transport transport, std::uint8_t sampl
     return make_u8_with_padding(cmd::kVibration, sub::kVibrationPlaySample, transport, sample);
 }
 
+CommandBuffer make_power_off(Transport transport) noexcept {
+    const std::array<std::uint8_t, 12> payload{};
+    return make_command(cmd::kPower, sub::kPowerOff, transport, payload);
+}
+
 CommandBuffer make_headset_output(Transport transport, bool on) noexcept {
     const std::array<std::uint8_t, 1> payload = {static_cast<std::uint8_t>(on ? 0x01 : 0x00)};
     return make_command(cmd::kAudioOutput, sub::kAudioOutputSwitch, transport, payload);

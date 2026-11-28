@@ -6,6 +6,7 @@
 #include <chrono>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/ids.hpp"
@@ -48,6 +49,7 @@ struct UsbSession::Impl {
     LogHandler log_handler;
     StatusHandler status_handler;
     InputHandler input_handler;  // set before run()
+    bool identify_request = false;
     Clock::time_point last_report{};
     Clock::time_point last_parse{};
     bool changed = false;  // something to publish (set by the report thread)
@@ -129,6 +131,10 @@ struct UsbSession::Impl {
             std::lock_guard lock(mutex);
             current.left_stick = info.left_stick;
             current.right_stick = info.right_stick;
+            current.left_stick_user = info.left_stick_user;
+            current.right_stick_user = info.right_stick_user;
+            current.firmware = info.firmware;
+            current.serial = info.serial;
             changed = true;
         }
         log("USB start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) +
@@ -166,6 +172,34 @@ struct UsbSession::Impl {
         }
     }
 
+    // LEDs all on and a buzz, then off, three times; player 1's LEDs back. The rumble goes over the
+    // shared HID interface, the LEDs only with the command interface (not while Steam holds it).
+    void identify() {
+        const bool leds = usb->acquire_commands();
+        proto::HdRumble on;
+        on.high_amp = on.low_amp = proto::scale_rumble_amplitude(0x8000);
+        const proto::HdRumble off;
+        for (int i = 0; i < 3; ++i) {
+            if (leds) {
+                (void)usb->command(proto::make_player_leds(proto::Transport::Usb, 0x0F).view(), 500);
+            }
+            for (int t = 0; t < 15; ++t) {
+                usb->rumble(on, on);
+                std::this_thread::sleep_for(10ms);
+            }
+            usb->rumble(off, off);
+            if (leds) {
+                (void)usb->command(proto::make_player_leds(proto::Transport::Usb, 0x00).view(), 500);
+            }
+            std::this_thread::sleep_for(150ms);
+        }
+        if (leds) {
+            (void)usb->command(proto::make_player_leds(proto::Transport::Usb, proto::kPlayerLedPatterns[0]).view(), 500);
+            usb->release_commands();
+        }
+        log(leds ? "identify: LEDs blinked, three buzzes" : "identify: three buzzes (the command interface is busy: no LEDs)");
+    }
+
     void close() {
         if (usb) {
             usb->stop();
@@ -199,6 +233,15 @@ void UsbSession::on_status(StatusHandler handler) {
     impl_->status_handler = std::move(handler);
 }
 
+bool UsbSession::identify() {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->current.plugged) {
+        return false;
+    }
+    impl_->identify_request = true;
+    return true;
+}
+
 void UsbSession::on_input(InputHandler handler) {
     std::lock_guard lock(impl_->mutex);
     impl_->input_handler = std::move(handler);
@@ -222,6 +265,14 @@ void UsbSession::run(const std::function<bool()>& stopping) {
         }
         if (!d.usb) {
             continue;
+        }
+        bool identify = false;
+        {
+            std::lock_guard lock(d.mutex);
+            identify = std::exchange(d.identify_request, false);
+        }
+        if (identify) {
+            d.identify();
         }
         bool ready = false, publish = false;
         std::uint8_t report_id = 0;

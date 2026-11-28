@@ -80,7 +80,7 @@ void DaemonLink::poll_status() {
 }
 
 void DaemonLink::send_pending() {
-    std::vector<std::pair<std::string, std::string>> pending;
+    std::vector<ipc::Message> pending;
     {
         std::lock_guard lock(mutex_);
         pending.swap(pending_);
@@ -88,9 +88,9 @@ void DaemonLink::send_pending() {
     if (pending.empty()) {
         return;
     }
-    for (const auto& [name, value] : pending) {
+    for (const auto& request : pending) {
         std::string error;
-        (void)ipc::request({{"command", "set"}, {"name", name}, {"value", value}}, error, 1000);
+        (void)ipc::request(request, error, 1000);
     }
     refresh();  // what the daemon really has now
 }
@@ -111,6 +111,16 @@ void DaemonLink::refresh() {
             s.jack = ipc::get(*reply, "jack").value_or("");
             s.left_stick = stick(*reply, "stick_l");
             s.right_stick = stick(*reply, "stick_r");
+            s.left_stick_source = ipc::get(*reply, "stick_l_source").value_or("");
+            s.right_stick_source = ipc::get(*reply, "stick_r_source").value_or("");
+            s.address = ipc::get(*reply, "address").value_or("");
+            s.firmware = ipc::get(*reply, "firmware").value_or("");
+            s.dsp = ipc::get(*reply, "dsp").value_or("");
+            s.bt_patch = ipc::get(*reply, "bt_patch").value_or("");
+            s.serial = ipc::get(*reply, "serial").value_or("");
+            if (const auto type = ipc::get(*reply, "controller_type")) {
+                s.controller_type = std::atoi(type->c_str());
+            }
         }
         std::lock_guard lock(mutex_);
         status_ = s;
@@ -145,7 +155,7 @@ void DaemonLink::set_setting(const std::string& name, bool on) {
     } else if (name == "start_with_windows") {
         settings_.start_with_windows = on;
     }
-    pending_.emplace_back(name, on ? "1" : "0");
+    pending_.push_back({{"command", "set"}, {"name", name}, {"value", on ? "1" : "0"}});
 }
 
 void DaemonLink::set_setting(const std::string& name, const std::string& value) {
@@ -153,7 +163,12 @@ void DaemonLink::set_setting(const std::string& name, const std::string& value) 
     if (name == "language") {
         settings_.language = value;
     }
-    pending_.emplace_back(name, value);
+    pending_.push_back({{"command", "set"}, {"name", name}, {"value", value}});
+}
+
+void DaemonLink::send(const std::string& command) {
+    std::lock_guard lock(mutex_);
+    pending_.push_back({{"command", command}});
 }
 
 InputSnapshot DaemonLink::input() const {

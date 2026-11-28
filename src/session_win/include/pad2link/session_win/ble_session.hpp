@@ -63,6 +63,10 @@ public:
     void on_log(LogHandler handler);
     // Every input report of the connected controller (see Bridge::on_input). Set before run().
     void on_input(bridge::Bridge::InputHandler handler);
+    // The connected controller blinks and vibrates (Bridge::identify). False when none is connected.
+    bool identify();
+    // 06/02 to the connected controller (Bridge::power_off). False when none is connected.
+    bool power_off();
     // On every state change and every 2 s while connected, on run()'s thread.
     void on_status(StatusHandler handler);
 

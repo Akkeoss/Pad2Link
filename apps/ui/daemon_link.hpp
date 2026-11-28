@@ -32,6 +32,10 @@ struct StatusSnapshot {
     bool charging = false;
     std::string jack;  // none, headphones, headset (when known)
     std::optional<protocol::StickCalibration> left_stick, right_stick;  // when the daemon read them
+    std::string left_stick_source, right_stick_source;  // factory or user
+    // The controller's identity (empty until read).
+    std::string address, firmware, dsp, bt_patch, serial;
+    int controller_type = -1;
 };
 
 struct SettingsSnapshot {
@@ -58,6 +62,8 @@ public:
     // Shown at once, sent to the daemon on the background thread (within 100 ms).
     void set_setting(const std::string& name, bool on);
     void set_setting(const std::string& name, const std::string& value);
+    // A request to the daemon without an answer to show (identify, power_off), on the background thread.
+    void send(const std::string& command);
 
 private:
     void poll_status();
@@ -70,7 +76,7 @@ private:
     std::chrono::steady_clock::time_point input_time_{};
     StatusSnapshot status_;
     SettingsSnapshot settings_;
-    std::vector<std::pair<std::string, std::string>> pending_;  // settings to send
+    std::vector<ipc::Message> pending_;  // requests to send
     std::atomic<bool> stopping_{false};
     std::thread status_thread_;
 };

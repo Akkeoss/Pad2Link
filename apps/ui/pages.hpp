@@ -7,6 +7,9 @@ namespace pad2link::ui {
 
 class ControllerView;
 
+// The controller: its information sheet, Identify and Switch off.
+void draw_controller_page(PageContext& c);
+
 // Test the inputs: the controller from the front, the top and back buttons as chips, the sticks.
 void draw_test_page(PageContext& c, const ControllerView& view);
 

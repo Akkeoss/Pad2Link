@@ -42,6 +42,7 @@
 
 #include "pad2link/protocol/headset_audio.hpp"
 #include "pad2link/protocol/calibration.hpp"
+#include "pad2link/protocol/commands.hpp"
 #include "pad2link/transport/transport.hpp"
 #include "pad2link/usb_emu/switch2_device.hpp"
 
@@ -86,6 +87,11 @@ public:
     void on_microphone(MicrophoneHandler handler);
     // Set before start().
     void on_input(InputHandler handler);
+    // Makes the controller noticeable: its LEDs blink and it vibrates three times, then the player
+    // LEDs come back. On the command thread, between host commands.
+    void identify(std::uint8_t player_leds);
+    // Switches the controller off (06/02; a button switches it on again), on the command thread.
+    void power_off();
     // Logs every host command and how it was answered.
     void set_trace(bool enabled);
     // Vertical axes of report 0x09 in DirectInput's convention (on by default).
@@ -112,6 +118,10 @@ public:
         // From the flash blocks read at start (user calibration first, factory otherwise).
         std::optional<protocol::StickCalibration> left_stick;
         std::optional<protocol::StickCalibration> right_stick;
+        bool left_stick_user = false;  // the user's calibration rather than the factory's
+        bool right_stick_user = false;
+        std::optional<protocol::FirmwareInfo> firmware;
+        std::optional<protocol::SerialNumber> serial;
     };
     [[nodiscard]] Stats stats() const;
 

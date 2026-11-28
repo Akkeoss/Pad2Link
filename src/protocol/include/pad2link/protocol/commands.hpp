@@ -16,6 +16,7 @@ namespace pad2link::protocol {
 [[nodiscard]] CommandBuffer make_usb_start_hid_output() noexcept;                                     // 03/0D (USB)
 [[nodiscard]] CommandBuffer make_player_leds(Transport transport, std::uint8_t mask) noexcept;        // 09/07
 [[nodiscard]] CommandBuffer make_play_vibration_sample(Transport transport, std::uint8_t sample) noexcept;  // 0A/02
+[[nodiscard]] CommandBuffer make_power_off(Transport transport) noexcept;  // 06/02, twelve zero bytes: switches it off
 [[nodiscard]] CommandBuffer make_read_flash_block(Transport transport, std::uint32_t address) noexcept;     // 02/01
 // Variable-length read (02/04). Fails (size == 0) if `length` exceeds the transport limit.
 [[nodiscard]] CommandBuffer make_read_memory(Transport transport, std::uint32_t address, std::uint8_t length) noexcept;

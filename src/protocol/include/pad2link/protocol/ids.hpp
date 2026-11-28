@@ -34,7 +34,7 @@ namespace cmd {
 inline constexpr std::uint8_t kNfc = 0x01;
 inline constexpr std::uint8_t kFlash = 0x02;
 inline constexpr std::uint8_t kInit = 0x03;
-inline constexpr std::uint8_t kPower = 0x06;  // "shutdown? / reboot?" per research notes
+inline constexpr std::uint8_t kPower = 0x06;  // power: 06/02 off (verified), 06/03 reboot (never sent)
 inline constexpr std::uint8_t kUnknown07 = 0x07;
 inline constexpr std::uint8_t kChargingGrip = 0x08;
 inline constexpr std::uint8_t kPlayerLeds = 0x09;
@@ -66,6 +66,10 @@ inline constexpr std::uint8_t kInitClearPairingInfo = 0x08; // dangerous
 inline constexpr std::uint8_t kInitStorePairingInfo = 0x09; // dangerous
 inline constexpr std::uint8_t kInitSelectReport = 0x0A;
 inline constexpr std::uint8_t kInitUsb = 0x0D;
+// cmd::kPower. 06/02 switches the controller off: verified over Bluetooth on 28/11/2026 (the link drops
+// at once, unanswered; a button press switches it on again). ndeadly saw the console send it to USB
+// controllers when it sleeps docked. 06/03 "Reboot controller?" follows a firmware update: never sent.
+inline constexpr std::uint8_t kPowerOff = 0x02;
 // cmd::kPlayerLeds
 inline constexpr std::uint8_t kLedsSetMask = 0x07;
 inline constexpr std::uint8_t kLedsFlash = 0x08;

@@ -1,0 +1,132 @@
+// The controller: its information sheet (connection, firmware, serial number hidden until asked,
+// battery, jack, stick calibration) from the daemon's status, then Identify and Switch off.
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
+#include "daemon_link.hpp"
+#include "pages.hpp"
+#include "pad2link/protocol/commands.hpp"
+#include "strings.hpp"
+
+namespace pad2link::ui {
+
+namespace {
+
+const char* type_name(int type, const Strings& t) {
+    switch (static_cast<protocol::ControllerType>(type)) {
+        case protocol::ControllerType::JoyConLeft: return "Joy-Con (L)";
+        case protocol::ControllerType::JoyConRight: return "Joy-Con (R)";
+        case protocol::ControllerType::Pro: return "Pro Controller";
+        case protocol::ControllerType::GameCube: return "GameCube";
+    }
+    return t.unknown;
+}
+
+// All but the last four characters hidden.
+std::string masked(const std::string& serial) {
+    std::string out;
+    for (std::size_t i = 0; i < serial.size(); ++i) {
+        out += i + 4 < serial.size() ? "•" : std::string(1, serial[i]);
+    }
+    return out;
+}
+
+bool styled_button(const char* label, bool enabled) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
+    ImGui::BeginDisabled(!enabled);
+    const bool clicked = ImGui::Button(label);
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(3);
+    return clicked;
+}
+
+}  // namespace
+
+void draw_controller_page(PageContext& c) {
+    const Strings& t = c.text;
+    const float s = c.scale;
+    const auto status = c.link.status();
+    const bool connected = status.daemon && status.link != "none";
+
+    page_title(c, t.controller);
+    if (!connected) {
+        help_text(!status.daemon ? t.no_daemon : t.waiting);
+        return;
+    }
+    ImGui::Dummy(ImVec2(0, 10 * s));
+
+    // The information sheet: grey labels, values in the text colour.
+    static bool show_serial = false;
+    const auto row = [&](const char* label, const std::string& value) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", label);
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextUnformatted(value.empty() ? t.unknown : value.c_str());
+    };
+    if (ImGui::BeginTable("##sheet", 2, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed, 200 * s);
+        ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
+        row(t.info_link, status.link == "usb" ? t.usb : t.bluetooth);
+        if (status.link == "bluetooth") {
+            row(t.info_address, status.address);
+        }
+        row(t.info_type, status.controller_type >= 0 ? type_name(status.controller_type, t) : "");
+        row(t.info_firmware, status.firmware);
+        if (!status.dsp.empty()) {
+            row(t.info_dsp, status.dsp);
+        }
+        row(t.info_bt_patch, status.bt_patch);
+        // The serial number, hidden until asked.
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.info_serial);
+        ImGui::TableSetColumnIndex(1);
+        if (status.serial.empty()) {
+            ImGui::TextUnformatted(t.unknown);
+        } else {
+            ImGui::TextUnformatted(show_serial ? status.serial.c_str() : masked(status.serial).c_str());
+            ImGui::SameLine(0, 14 * s);
+            ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(kLit));
+            if (ImGui::TextLink(show_serial ? t.hide : t.show)) {
+                show_serial = !show_serial;
+            }
+            ImGui::PopStyleColor();
+        }
+        if (status.battery) {
+            char battery[48];
+            std::snprintf(battery, sizeof(battery), "~%d %%%s", *status.battery, status.charging ? t.charging : "");
+            row(t.info_battery, battery);
+        }
+        if (!status.jack.empty()) {
+            row(t.info_jack, status.jack == "headset" ? t.jack_headset : status.jack == "headphones" ? t.jack_headphones : t.jack_none);
+        }
+        if (!status.left_stick_source.empty() || !status.right_stick_source.empty()) {
+            const auto source = [&](const std::string& s_) { return s_ == "user" ? t.calibration_user : t.calibration_factory; };
+            row(t.info_calibration, std::string(t.left) + " : " + source(status.left_stick_source) + ", " + t.right + " : " +
+                                        source(status.right_stick_source));
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Dummy(ImVec2(0, 24 * s));
+
+    // Identify, Switch off.
+    const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    if (styled_button(t.identify, true)) {
+        c.link.send("identify");
+    }
+    help_text(t.identify_text);
+    ImGui::Dummy(ImVec2(0, 14 * s));
+    const bool bluetooth = status.link == "bluetooth";
+    if (styled_button(t.power_off, bluetooth)) {
+        c.link.send("power_off");
+    }
+    help_text(bluetooth ? t.power_off_text : t.power_off_usb);
+    ImGui::PopTextWrapPos();
+}
+
+}  // namespace pad2link::ui

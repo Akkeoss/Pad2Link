@@ -51,6 +51,14 @@ TEST(Commands, PlayerLeds) {
     EXPECT_EQ(make_player_leds(Transport::Usb, 0xFF).view()[8], 0x0F);
 }
 
+TEST(Commands, PowerOffMatchesTheConsoles) {
+    // ndeadly's capture: 06 91 00 02 00 0C 00 00, then twelve zero bytes.
+    Bytes expected = {0x06, 0x91, 0x00, 0x02, 0x00, 0x0C, 0x00, 0x00};
+    expected.resize(8 + 12, 0x00);
+    EXPECT_EQ(to_bytes(make_power_off(Transport::Usb)), expected);
+    EXPECT_TRUE(check_host_command(make_power_off(Transport::Bluetooth).view()).allowed());
+}
+
 TEST(Commands, VibrationSampleMatchesResearch) {
     EXPECT_EQ(to_bytes(make_play_vibration_sample(Transport::Bluetooth, 0x03)),
               (Bytes{0x0a, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00}));

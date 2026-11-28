@@ -17,6 +17,7 @@
 #include <string>
 
 #include "pad2link/protocol/calibration.hpp"
+#include "pad2link/protocol/commands.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/transport/transport.hpp"
 
@@ -32,6 +33,10 @@ struct UsbSessionStatus {
     // Read during the start-up (not when Steam holds the command interface).
     std::optional<protocol::StickCalibration> left_stick;
     std::optional<protocol::StickCalibration> right_stick;
+    bool left_stick_user = false;  // the user's calibration rather than the factory's
+    bool right_stick_user = false;
+    std::optional<protocol::FirmwareInfo> firmware;
+    std::optional<protocol::SerialNumber> serial;
 };
 
 class UsbSession {
@@ -51,6 +56,9 @@ public:
     void on_status(StatusHandler handler);
     // Set before run().
     void on_input(InputHandler handler);
+    // The plugged controller blinks and vibrates, on run()'s thread (the LEDs only when the command
+    // interface is free). False when none is plugged.
+    bool identify();
 
     // Blocks until `stopping()` is true (polled every 250 ms).
     void run(const std::function<bool()>& stopping);

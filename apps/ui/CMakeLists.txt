@@ -6,7 +6,8 @@ set(PAD2LINK_FRONT_SVG "${PROJECT_SOURCE_DIR}/assets/controller/s2pro_front.svg"
 configure_file(drawing.rc.in ${CMAKE_CURRENT_BINARY_DIR}/drawing.rc @ONLY)
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/drawing.rc PROPERTIES OBJECT_DEPENDS "${PAD2LINK_FRONT_SVG}")
 
-add_executable(pad2link-ui WIN32 main.cpp controller_view.cpp daemon_link.cpp preferences_page.cpp test_page.cpp widgets.cpp
+add_executable(pad2link-ui WIN32 main.cpp controller_page.cpp controller_view.cpp daemon_link.cpp preferences_page.cpp test_page.cpp
+                           widgets.cpp
                            ${CMAKE_CURRENT_BINARY_DIR}/drawing.rc)
 target_include_directories(pad2link-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pad2link-ui PRIVATE pad2link::protocol pad2link::version pad2link::ipc imgui::imgui NanoSVG::nanosvg

@@ -147,6 +147,9 @@ struct View {
     std::uint64_t address = 0;  // Bluetooth
     double interval_ms = 0, report_hz = 0;  // Bluetooth link
     std::optional<proto::StickCalibration> left_stick, right_stick;
+    bool left_stick_user = false, right_stick_user = false;
+    std::optional<proto::FirmwareInfo> firmware;
+    std::optional<proto::SerialNumber> serial;
 };
 
 View current_view() {
@@ -162,6 +165,10 @@ View current_view() {
         v.headset_state = u.headset_state;
         v.left_stick = u.left_stick;
         v.right_stick = u.right_stick;
+        v.left_stick_user = u.left_stick_user;
+        v.right_stick_user = u.right_stick_user;
+        v.firmware = u.firmware;
+        v.serial = u.serial;
     } else if (b.state == BleSessionStatus::State::Connected && (b.usb || u.plugged)) {
         v.link = View::Link::Usb;  // the cable is in, the USB start-up not done yet
         v.power = b.bridge.power;
@@ -179,6 +186,10 @@ View current_view() {
         v.report_hz = b.report_hz;
         v.left_stick = b.bridge.left_stick;
         v.right_stick = b.bridge.right_stick;
+        v.left_stick_user = b.bridge.left_stick_user;
+        v.right_stick_user = b.bridge.right_stick_user;
+        v.firmware = b.bridge.firmware;
+        v.serial = b.bridge.serial;
     } else if (u.plugged) {
         v.link = View::Link::Usb;  // plugged, its reports not flowing yet
     }
@@ -450,6 +461,27 @@ ipc::Message status_reply() {
                                                                                  : "headphones");
     }
     flag("audio_switched", app.audio.switched());
+    // The controller's identity: firmware, audio DSP, Bluetooth patch, type, serial number.
+    const auto version = [](const proto::Version& ver) {
+        return std::to_string(ver.major) + "." + std::to_string(ver.minor) + "." + std::to_string(ver.micro);
+    };
+    if (v.firmware) {
+        m.emplace_back("firmware", version(v.firmware->firmware));
+        m.emplace_back("bt_patch", version(v.firmware->bluetooth_patch));
+        m.emplace_back("controller_type", std::to_string(v.firmware->controller_type));
+        if (v.firmware->dsp) {
+            m.emplace_back("dsp", version(*v.firmware->dsp));
+        }
+    }
+    if (v.serial && (*v.serial)[0] != '\0') {
+        m.emplace_back("serial", v.serial->data());
+    }
+    if (v.left_stick) {
+        m.emplace_back("stick_l_source", v.left_stick_user ? "user" : "factory");
+    }
+    if (v.right_stick) {
+        m.emplace_back("stick_r_source", v.right_stick_user ? "user" : "factory");
+    }
     // The sticks' calibration: x neutral, max, min, then y (ranges relative to neutral).
     for (const auto& [key, stick] : {std::pair{"stick_l", v.left_stick}, std::pair{"stick_r", v.right_stick}}) {
         if (stick) {
@@ -508,6 +540,20 @@ ipc::Message answer(const ipc::Message& request) {
     const auto command = ipc::get(request, "command").value_or("");
     if (command == "watch") {
         return {{"ok", "1"}};  // the pipe pushes publish_input() to this client from now on
+    }
+    if (command == "identify") {
+        const auto v = current_view();
+        const bool ok = v.link == View::Link::Usb       ? app.usb_session->identify()
+                        : v.link == View::Link::Bluetooth ? app.session->identify()
+                                                          : false;
+        return ok ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", "no controller connected"}};
+    }
+    if (command == "power_off") {
+        if (current_view().link != View::Link::Bluetooth) {  // over the cable it stays on, powered
+            return {{"ok", "0"}, {"error", "only over Bluetooth"}};
+        }
+        app.log.write("power off asked by a client");
+        return app.session->power_off() ? ipc::Message{{"ok", "1"}} : ipc::Message{{"ok", "0"}, {"error", "no controller connected"}};
     }
     if (command == "status") {
         return status_reply();
