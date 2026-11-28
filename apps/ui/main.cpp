@@ -3,7 +3,9 @@
 // A navigation column on the left, the page on the right (pages.hpp).
 #include <windows.h>
 
+#include <optional>
 #include <string>
+#include <utility>
 
 #include "audio_check.hpp"
 #include "controller_view.hpp"
@@ -56,13 +58,44 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
     }
 }
 
+// PAD2LINK_SCREENSHOT=<page>[:fr|:en] (tools/screenshots/capture.ps1): the window opens on that
+// page, in that language, with the controller's address and serial number hidden, beside the
+// window that may already be open.
+struct Screenshot {
+    Page page = Page::Controller;
+    std::string language;  // empty: the daemon's
+};
+
+std::optional<Screenshot> screenshot_mode() {
+    char value[64] = {};
+    if (GetEnvironmentVariableA("PAD2LINK_SCREENSHOT", value, sizeof(value)) == 0) {
+        return std::nullopt;
+    }
+    std::string text = value;
+    Screenshot shot;
+    if (const auto colon = text.find(':'); colon != std::string::npos) {
+        shot.language = text.substr(colon + 1);
+        text.resize(colon);
+    }
+    const std::pair<const char*, Page> pages[] = {{"controller", Page::Controller}, {"test", Page::Test},
+                                                  {"audio", Page::Audio},           {"diagnostic", Page::Diagnostic},
+                                                  {"preferences", Page::Preferences}, {"about", Page::About}};
+    for (const auto& [name, page] : pages) {
+        if (text == name) {
+            shot.page = page;
+        }
+    }
+    return shot;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const bool windows_french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
+    const auto shot = screenshot_mode();
     // One window: a second start (the icon's menu, a shortcut) brings the open one to the front.
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Pad2Link.Window");
-    if (single == nullptr || GetLastError() == ERROR_ALREADY_EXISTS) {
+    HANDLE single = shot ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Pad2Link.Window");
+    if (!shot && (single == nullptr || GetLastError() == ERROR_ALREADY_EXISTS)) {
         if (HWND existing = FindWindowW(L"Pad2Link.Window", nullptr)) {
             ShowWindow(existing, IsIconic(existing) ? SW_RESTORE : SW_SHOW);
             SetForegroundWindow(existing);
@@ -76,7 +109,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     ui::DaemonLink link;
     link.start();
     ui::AudioCheck audio;
-    Page page = Page::Controller;
+    Page page = shot ? shot->page : Page::Controller;
 
     pad2link::ui_host::WindowOptions options;
     options.class_name = L"Pad2Link.Window";
@@ -92,10 +125,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             error.clear();
         }
         // The language the daemon keeps (Windows' until it answers).
-        const auto language = link.settings().language;
+        const auto language = shot && !shot->language.empty() ? shot->language : link.settings().language;
         const bool french = language == "fr" || (language != "en" && windows_french);
         const ui::Strings& text = french ? ui::kFrench : ui::kEnglish;
-        ui::PageContext context{text, french, frame.scale, frame.title, link};
+        ui::PageContext context{text, french, frame.scale, frame.title, link, shot.has_value()};
         ImGui::BeginChild("##navigation", ImVec2(230 * frame.scale, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
         draw_navigation(page, text, frame.scale);
         ImGui::EndChild();
@@ -127,7 +160,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     });
 
     link.stop();
-    ReleaseMutex(single);
-    CloseHandle(single);
+    if (single != nullptr) {
+        ReleaseMutex(single);
+        CloseHandle(single);
+    }
     return code;
 }

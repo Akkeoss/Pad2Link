@@ -17,6 +17,7 @@ struct PageContext {
     float scale = 1.0f;          // the monitor's DPI scale
     ImFont* title_font = nullptr;
     DaemonLink& link;
+    bool screenshot = false;     // PAD2LINK_SCREENSHOT: the controller's identifiers hidden
 };
 
 // The page's title, in the title font.

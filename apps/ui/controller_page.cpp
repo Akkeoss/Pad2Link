@@ -25,6 +25,14 @@ const char* type_name(int type, const Strings& t) {
 }
 
 // All but the last four characters hidden.
+std::string dots(std::size_t count) {
+    std::string out;
+    for (std::size_t i = 0; i < count; ++i) {
+        out += "•";
+    }
+    return out;
+}
+
 std::string masked(const std::string& serial) {
     std::string out;
     for (std::size_t i = 0; i < serial.size(); ++i) {
@@ -142,7 +150,7 @@ void draw_controller_page(PageContext& c) {
         ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
         row(t.info_link, status.link == "usb" ? t.usb : t.bluetooth);
         if (status.link == "bluetooth") {
-            row(t.info_address, status.address);
+            row(t.info_address, c.screenshot ? dots(12) : status.address);  // screenshots: hidden like the serial
             if (!status.host.empty()) {
                 row(t.pairing, status.host == "this_pc" ? t.host_this_pc : status.host == "other" ? t.host_other : t.host_none);
             }
@@ -160,6 +168,8 @@ void draw_controller_page(PageContext& c) {
         ImGui::TableSetColumnIndex(1);
         if (status.serial.empty()) {
             ImGui::TextUnformatted(t.unknown);
+        } else if (c.screenshot) {
+            ImGui::TextUnformatted(dots(status.serial.size()).c_str());
         } else {
             ImGui::TextUnformatted(show_serial ? status.serial.c_str() : masked(status.serial).c_str());
             ImGui::SameLine(0, 14 * s);

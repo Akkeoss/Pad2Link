@@ -54,7 +54,8 @@ void draw_preferences_page(PageContext& c) {
     ImGui::TextUnformatted(t.language_title);
     help_text(t.language_text);
     ImGui::Dummy(ImVec2(0, 2 * s));
-    const bool windows_french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
+    // Screenshots: Windows' language is the one asked for the screenshot.
+    const bool windows_french = c.screenshot ? c.french : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
     const std::string automatic = std::string(t.language_auto) + (windows_french ? " (Français)" : " (English)");
     const struct {
         const char* value;

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -119,7 +120,14 @@ void footer_line(float s) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
-    const bool french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
+    // PAD2LINK_SCREENSHOT=[setup][:fr|:en] (tools/screenshots/capture.ps1): the welcome screen as on
+    // a PC without Pad2Link nor usbip-win2, in that language.
+    char shot_value[32] = {};
+    const bool shot = GetEnvironmentVariableA("PAD2LINK_SCREENSHOT", shot_value, sizeof(shot_value)) > 0;
+    const std::string shot_text = shot_value;
+    const auto colon = shot_text.find(':');
+    const std::string shot_language = colon == std::string::npos ? "" : shot_text.substr(colon + 1);
+    const bool french = shot_language.empty() ? PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH : shot_language == "fr";
     const st::Text& t = french ? st::kFrench : st::kEnglish;
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -148,15 +156,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 
     // One setup at a time.
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Pad2Link.Setup");
-    if (single == nullptr || GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (single == nullptr || GetLastError() == ERROR_ALREADY_EXISTS || (shot && (uninstalling || updating))) {
         return 0;
     }
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    const auto installed = st::installed_version();
+    const auto installed = shot ? std::optional<std::string>{} : st::installed_version();
     bool autostart = installed ? st::autostart_enabled(dir) : true;
     bool remove_data = false;
-    const bool usbip_ready = st::usbip_installed();
+    const bool usbip_ready = !shot && st::usbip_installed();
     bool remove_usbip = usbip_ready && st::usbip_installed_by_pad2link();  // offered checked when it came with Pad2Link
     Screen screen = uninstalling ? Screen::ConfirmUninstall : Screen::Welcome;
     Work work;
