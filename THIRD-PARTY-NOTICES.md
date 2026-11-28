@@ -30,6 +30,12 @@ freely, subject to the following restrictions:
 
 The SDL Switch 2 driver code was contributed by Valve Corporation under the zlib license.
 
+## Ubuntu font
+
+The letters of the emblem on the controller drawing (`assets/controller/s2pro_front.svg`: "2",
+"PRO", "CONTROLLER") are outlines of the Ubuntu font (Bold and Medium), licensed under the
+[Ubuntu Font Licence 1.0](https://ubuntu.com/legal/font-licence).
+
 ## Protocol research
 
 Protocol constants (GATT UUIDs, command IDs, report layouts, flash addresses) come from public
