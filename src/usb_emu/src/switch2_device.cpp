@@ -216,7 +216,7 @@ ControlResult Switch2Device::hid_request(const SetupPacket& setup, protocol::Byt
         case request::kHidGetReport: {
             std::lock_guard lock(mutex_);
             if (!reports_.empty()) {
-                return truncated(reports_.back(), setup.length);
+                return truncated(reports_.back().bytes, setup.length);
             }
             return truncated(to_vector(data::kTemplateReport09), setup.length);
         }
@@ -393,7 +393,9 @@ std::optional<Switch2Device::Bytes> Switch2Device::take_in(std::uint32_t endpoin
         if (reports_.empty()) {
             return std::nullopt;
         }
-        Bytes report = std::move(reports_.front());
+        Bytes report = std::move(reports_.front().bytes);
+        const auto now = std::chrono::steady_clock::now();
+        latency_.add(now, now - reports_.front().received);
         reports_.pop_front();
         if (report.size() > max_length) {
             report.resize(max_length);
@@ -438,6 +440,7 @@ void Switch2Device::reset_host_state() {
         microphone_.clear();
         microphone_playing_ = false;
         reports_.clear();
+        latency_.clear();
         responses_.clear();
         handler = audio_stream_handler_;
     }
@@ -505,15 +508,20 @@ void Switch2Device::on_data_ready(DataReadyHandler handler) {
     data_ready_handler_ = std::move(handler);
 }
 
-void Switch2Device::push_input_report(protocol::ByteSpan report) {
+void Switch2Device::push_input_report(protocol::ByteSpan report, std::chrono::steady_clock::time_point received) {
     {
         std::lock_guard lock(mutex_);
-        reports_.emplace_back(report.begin(), report.end());
+        reports_.push_back(QueuedReport{Bytes(report.begin(), report.end()), received});
         while (reports_.size() > kMaxQueuedReports) {
             reports_.pop_front();
         }
     }
     notify(1);
+}
+
+LatencySummary Switch2Device::input_latency() const {
+    std::lock_guard lock(mutex_);
+    return latency_.summary(std::chrono::steady_clock::now());
 }
 
 void Switch2Device::push_command_response(protocol::ByteSpan response) {

@@ -26,6 +26,7 @@ pad2link_set_warnings(pad2link_transport_tests)
 gtest_discover_tests(pad2link_transport_tests DISCOVERY_MODE PRE_TEST)
 
 add_executable(pad2link_usb_emu_tests
+    usb_emu/latency_test.cpp
     usb_emu/server_iso_test.cpp
     usb_emu/switch2_device_test.cpp
     usb_emu/usbip_test.cpp

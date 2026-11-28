@@ -5,6 +5,7 @@
 add_library(pad2link_usb_emu STATIC
     src/canned.cpp
     src/fake_source.cpp
+    src/latency.cpp
     src/server.cpp
     src/switch2_data.cpp
     src/switch2_device.cpp

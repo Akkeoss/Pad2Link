@@ -11,6 +11,7 @@
 // no OS headers.
 #pragma once
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "pad2link/protocol/bytes.hpp"
+#include "pad2link/usb_emu/latency.hpp"
 #include "pad2link/usb_emu/usbip.hpp"
 
 namespace pad2link::usb_emu {
@@ -95,7 +97,11 @@ public:
     // --- Source side --------------------------------------------------------------------
     void on_command(HostDataHandler handler);
     void on_output_report(HostDataHandler handler);
-    void push_input_report(protocol::ByteSpan report);
+    // `received`: when the report arrived (the Bluetooth notification), for input_latency().
+    void push_input_report(protocol::ByteSpan report,
+                           std::chrono::steady_clock::time_point received = std::chrono::steady_clock::now());
+    // From a report's arrival to the moment the server takes it for the host, last two seconds.
+    [[nodiscard]] LatencySummary input_latency() const;
     void push_command_response(protocol::ByteSpan response);
     // The host selects (true) or releases (false) a stream's alternate setting 1.
     void on_audio_stream(AudioStreamHandler handler);
@@ -125,7 +131,12 @@ private:
     Bytes extended_properties_;
 
     mutable std::mutex mutex_;
-    std::deque<Bytes> reports_;
+    struct QueuedReport {
+        Bytes bytes;
+        std::chrono::steady_clock::time_point received;
+    };
+    std::deque<QueuedReport> reports_;
+    LatencyWindow latency_;
     std::deque<std::uint8_t> responses_;
     std::deque<std::uint8_t> microphone_;
     std::vector<FeatureUnit> feature_units_;

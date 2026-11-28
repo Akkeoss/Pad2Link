@@ -148,7 +148,7 @@ struct Bridge::Impl {
         if (usb[0] == proto::report_id::kPro && directinput_axes && !sdl_reads_pro_report) {
             invert_vertical_axes(usb);
         }
-        device.push_input_report(usb);
+        device.push_input_report(usb, report.received);
         ++reports;
     }
 
