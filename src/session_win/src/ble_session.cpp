@@ -35,11 +35,7 @@ namespace {
 // Runs usbip-win2's client to attach the virtual controller. Returns its exit code (0 = ok,
 // -1 = usbip-win2 not installed).
 int attach_with_usbip(unsigned long port, const std::string& bus_id) {
-    wchar_t program_files[MAX_PATH] = {};
-    if (GetEnvironmentVariableW(L"ProgramFiles", program_files, MAX_PATH) == 0) {
-        wcscpy_s(program_files, L"C:\\Program Files");
-    }
-    const std::wstring exe = std::wstring(program_files) + L"\\USBip\\usbip.exe";
+    const std::wstring exe = usbip_win2_path();
     std::wstring command = L"\"" + exe + L"\" --tcp-port " + std::to_wstring(port) + L" attach -r 127.0.0.1 -b " +
                            std::wstring(bus_id.begin(), bus_id.end()) + L" --once --receive-mode low-latency";
     STARTUPINFOW startup{};
@@ -389,6 +385,7 @@ struct BleSession::Impl {
             publish([&](BleSessionStatus& st) {
                 st.attached = attached;
                 st.report_hz = hz;
+                st.latency = device.input_latency();
                 st.bridge = b;
             });
             if (options.status_lines) {

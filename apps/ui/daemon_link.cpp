@@ -153,6 +153,17 @@ void DaemonLink::refresh() {
         std::lock_guard lock(mutex_);
         status_ = s;
     }
+    bool diagnostic = false;
+    {
+        std::lock_guard lock(mutex_);
+        diagnostic = Clock::now() - diagnostic_wanted_ < std::chrono::milliseconds(1500);
+    }
+    if (diagnostic) {
+        std::string error;
+        auto reply = ipc::request({{"command", "diagnostic"}}, error, 1000);
+        std::lock_guard lock(mutex_);
+        diagnostic_ = reply && ipc::get(*reply, "ok") == "1" ? std::move(reply) : std::nullopt;
+    }
     std::string error;
     const auto reply = ipc::request({{"command", "settings"}}, error, 1000);
     SettingsSnapshot s;
@@ -206,6 +217,16 @@ void DaemonLink::want_motion() {
         motion_asked_ = now;
         pending_.push_back({{"command", "motion"}});
     }
+}
+
+void DaemonLink::want_diagnostic() {
+    std::lock_guard lock(mutex_);
+    diagnostic_wanted_ = Clock::now();
+}
+
+std::optional<ipc::Message> DaemonLink::diagnostic() const {
+    std::lock_guard lock(mutex_);
+    return diagnostic_;
 }
 
 InputSnapshot DaemonLink::input() const {

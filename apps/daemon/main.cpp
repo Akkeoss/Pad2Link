@@ -30,6 +30,7 @@
 #include "pad2link/protocol/motion.hpp"
 #include "pad2link/protocol/report.hpp"
 #include "pad2link/session_win/ble_session.hpp"
+#include "pad2link/session_win/usb_presence.hpp"
 #include "pad2link/session_win/usb_session.hpp"
 #include "pad2link/version.hpp"
 #include "settings.hpp"
@@ -650,6 +651,69 @@ void apply_motion_lease() {
     }
 }
 
+// For the Diagnostic page and bug reports: the link, the virtual controller and usbip-win2, the
+// input path's latency, the commands relayed for Steam, the microphone, the reports' rate.
+ipc::Message diagnostic_reply() {
+    BleSessionStatus b;
+    UsbSessionStatus u;
+    {
+        std::lock_guard lock(app.mutex);
+        b = app.status;
+        u = app.usb_status;
+    }
+    const auto v = current_view();
+    ipc::Message m = {{"ok", "1"}, {"version", pad2link::kVersion}};
+    const auto add = [&m](const char* key, const std::string& value) { m.emplace_back(key, value); };
+    const auto number = [&m](const char* key, double value, int decimals) {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.*f", decimals, value);
+        m.emplace_back(key, text);
+    };
+    const auto report = [](std::uint8_t id) {
+        char text[8];
+        std::snprintf(text, sizeof(text), "%02X", id);
+        return std::string(text);
+    };
+    add("link", v.link == View::Link::Usb ? "usb" : v.link == View::Link::Bluetooth ? "bluetooth" : "none");
+    const auto usbip = pad2link::session_win::usbip_win2_version();
+    add("usbip", usbip.empty() ? "missing" : usbip);
+    add("steam", pad2link::session_win::steam_running() ? "1" : "0");
+    {
+        std::lock_guard lock(input_rate.mutex);
+        if (input_rate.hz > 0) {
+            number("input_hz", input_rate.hz, 0);
+            number("jitter_ms", input_rate.jitter_ms, 2);
+        }
+    }
+    if (v.link == View::Link::Usb) {
+        add("report", report(u.report_id));
+        return m;
+    }
+    if (v.link != View::Link::Bluetooth) {
+        return m;
+    }
+    number("interval_ms", b.connection_interval_ms, 2);
+    add("attached", b.attached ? "1" : "0");
+    add("report", report(b.bridge.report_id));
+    add("vertical_axes", b.bridge.vertical_axes_corrected ? "1" : "0");
+    if (b.latency.samples > 0) {
+        number("latency_median_ms", b.latency.median_ms, 2);
+        number("latency_p99_ms", b.latency.p99_ms, 2);
+        number("latency_max_ms", b.latency.max_ms, 2);
+    }
+    add("commands_forwarded", std::to_string(b.bridge.commands_forwarded));
+    add("commands_cached", std::to_string(b.bridge.commands_cached));
+    add("commands_local", std::to_string(b.bridge.commands_local));
+    add("commands_blocked", std::to_string(b.bridge.commands_blocked));
+    add("commands_unanswered", std::to_string(b.bridge.commands_unanswered));
+    add("headset_stream", b.bridge.headset ? "1" : "0");
+    add("microphone", b.bridge.microphone ? "1" : "0");
+    add("microphone_packets", std::to_string(b.bridge.microphone_packets));
+    add("microphone_orphans", std::to_string(b.bridge.microphone_orphans));
+    add("imu_listener", app.motion_on ? "1" : "0");
+    return m;
+}
+
 ipc::Message answer(const ipc::Message& request) {
     const auto command = ipc::get(request, "command").value_or("");
     if (command == "watch") {
@@ -661,6 +725,9 @@ ipc::Message answer(const ipc::Message& request) {
         return {{"ok", "1"}};
     }
     apply_motion_lease();  // the window asks for its status every second: ends a lapsed lease
+    if (command == "diagnostic") {
+        return diagnostic_reply();
+    }
     if (command == "identify") {
         const auto v = current_view();
         const bool ok = v.link == View::Link::Usb       ? app.usb_session->identify()

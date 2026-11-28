@@ -13,8 +13,6 @@
 
 namespace pad2link::ui {
 
-namespace {
-
 void open_log_folder() {
     PWSTR base = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base))) {
@@ -23,6 +21,8 @@ void open_log_folder() {
     }
     CoTaskMemFree(base);
 }
+
+namespace {
 
 struct Option {
     const char* key;  // the daemon's settings key

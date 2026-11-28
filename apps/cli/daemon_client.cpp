@@ -78,6 +78,7 @@ int watch(double seconds) {
 int cmd_daemon(int argc, char** argv) {
     const auto usage = [] {
         std::fprintf(stderr, "Usage: pad2link-cli daemon status\n"
+                             "       pad2link-cli daemon diagnostic\n"
                              "       pad2link-cli daemon settings\n"
                              "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows 0|1\n"
                              "       pad2link-cli daemon set language auto|fr|en\n"
@@ -94,7 +95,8 @@ int cmd_daemon(int argc, char** argv) {
         return argc == 3 || timed ? watch(timed ? std::strtod(argv[4], nullptr) : 0) : usage();
     }
     ipc::Message request;
-    if ((what == "status" || what == "settings" || what == "identify" || what == "power_off" || what == "rumble_test") &&
+    if ((what == "status" || what == "settings" || what == "diagnostic" || what == "identify" || what == "power_off" ||
+         what == "rumble_test") &&
         argc == 3) {
         request = {{"command", std::string(what)}};
     } else if (what == "set" && argc == 5) {

@@ -1,7 +1,6 @@
 #include "pad2link/session_win/usb_session.hpp"
 
 #include <windows.h>
-#include <tlhelp32.h>
 
 #include <chrono>
 #include <mutex>
@@ -24,23 +23,6 @@ using namespace std::chrono_literals;
 namespace {
 
 std::string narrow(const std::wstring& text) { return std::string(text.begin(), text.end()); }  // ASCII IDs
-
-// Steam may let the command interface go for a moment while it still reads report 0x05:
-// report 0x09 is only selected again once Steam is closed.
-bool steam_running() {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) {
-        return true;  // unknown: leave the controller alone
-    }
-    PROCESSENTRY32W entry{};
-    entry.dwSize = sizeof(entry);
-    bool found = false;
-    for (BOOL more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry)) {
-        found = _wcsicmp(entry.szExeFile, L"steam.exe") == 0;
-    }
-    CloseHandle(snapshot);
-    return found;
-}
 
 }  // namespace
 
@@ -346,7 +328,9 @@ void UsbSession::run(const std::function<bool()>& stopping) {
                       std::to_string(result.sent) + " commands answered)");
             }
         }
-        // Steam leaves report 0x05 behind: once it lets the command interface go, 0x09 again.
+        // Steam leaves report 0x05 behind: once it lets the command interface go, 0x09 again
+        // (not before Steam is closed: it may let the interface go for a moment while it still
+        // reads report 0x05).
         if (now >= next_steam_check) {
             next_steam_check = now + 3s;
             if (report_id == proto::report_id::kUnified && !steam_running() && d.usb->acquire_commands()) {

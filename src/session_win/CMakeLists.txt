@@ -10,5 +10,5 @@ add_library(pad2link::session_win ALIAS pad2link_session_win)
 target_include_directories(pad2link_session_win PUBLIC include)
 target_link_libraries(pad2link_session_win
     PUBLIC pad2link::bridge pad2link::usb_emu
-    PRIVATE pad2link::ble_win pad2link::usb_win pad2link::audio_win pad2link::transport winmm cfgmgr32)
+    PRIVATE pad2link::ble_win pad2link::usb_win pad2link::audio_win pad2link::transport winmm cfgmgr32 version)
 pad2link_set_warnings(pad2link_session_win)

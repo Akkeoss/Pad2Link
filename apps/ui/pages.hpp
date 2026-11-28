@@ -21,6 +21,13 @@ void draw_audio_page(PageContext& c, AudioCheck& audio);
 // Preferences: the daemon's settings, each with what it does and what it costs.
 void draw_preferences_page(PageContext& c);
 
+// Diagnostic: the link, usbip-win2 and the virtual controller, the input path's latency, Steam's
+// commands, the microphone; copied for a problem report.
+void draw_diagnostic_page(PageContext& c);
+
+// The daemon's log folder in Explorer (%LOCALAPPDATA%\Pad2Link\logs).
+void open_log_folder();
+
 // About: the version, the project's links, a report to copy, credits and notices.
 void draw_about_page(PageContext& c);
 

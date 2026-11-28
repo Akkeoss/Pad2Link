@@ -14,4 +14,13 @@ namespace pad2link::session_win {
 [[nodiscard]] std::wstring physical_controller_instance();
 [[nodiscard]] inline bool physical_controller_plugged() { return !physical_controller_instance().empty(); }
 
+// Steam's client is running (steam.exe): over USB it holds the controller's command interface.
+[[nodiscard]] bool steam_running();
+
+// usbip-win2's command-line tool, which attaches the virtual controller, where its installer puts
+// it (%ProgramFiles%\USBip\usbip.exe).
+[[nodiscard]] std::wstring usbip_win2_path();
+// Its file version ("0.9.8.1"), empty if it is not installed.
+[[nodiscard]] std::string usbip_win2_version();
+
 }  // namespace pad2link::session_win

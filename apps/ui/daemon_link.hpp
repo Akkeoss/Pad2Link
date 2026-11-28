@@ -73,6 +73,10 @@ public:
     // The test page shows: called every frame, it asks the daemon for the motion once a second
     // (a 3-second lease: over Bluetooth, report 0x05 is listened to only meanwhile).
     void want_motion();
+    // The Diagnostic page shows: called every frame, the daemon's diagnostic is asked once a
+    // second meanwhile (command=diagnostic, its keys as they come).
+    void want_diagnostic();
+    [[nodiscard]] std::optional<ipc::Message> diagnostic() const;
 
 private:
     void poll_status();
@@ -87,6 +91,8 @@ private:
     SettingsSnapshot settings_;
     std::vector<ipc::Message> pending_;  // requests to send
     std::chrono::steady_clock::time_point motion_asked_{};
+    std::chrono::steady_clock::time_point diagnostic_wanted_{};
+    std::optional<ipc::Message> diagnostic_;
     std::atomic<bool> stopping_{false};
     std::thread status_thread_;
 };

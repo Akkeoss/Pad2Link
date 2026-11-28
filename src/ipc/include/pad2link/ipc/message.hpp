@@ -26,6 +26,13 @@
 //                        jitter_ms (the reports' rate and interval spread, over the last second),
 //                        t (ms); when known, gyro (pitch,yaw,roll in degrees per second) and
 //                        accel (x,y,z in g), in SDL's axes (protocol/motion.hpp)
+//   command=diagnostic -> version, link, usbip (usbip-win2's version, or missing), steam (0|1),
+//                        input_hz and jitter_ms (measured by the daemon); report (05|09);
+//                        Bluetooth: interval_ms, attached, vertical_axes, latency_median_ms /
+//                        latency_p99_ms / latency_max_ms (notification -> host, last 2 s),
+//                        commands_forwarded / cached / local / blocked / unanswered (Steam's
+//                        commands), headset_stream, microphone, microphone_packets /
+//                        microphone_orphans, imu_listener
 //   command=motion    -> ok: the motion for 3 s (over Bluetooth, report 0x05 is listened to
 //                        besides 0x09, a second notification per connection event); the test
 //                        page renews it every second while it shows

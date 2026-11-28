@@ -100,7 +100,7 @@ void apply_style(float scale) {
     ImGui::GetStyle() = style;
 }
 
-enum class Page { Controller, Test, Audio, Preferences, About };
+enum class Page { Controller, Test, Audio, Diagnostic, Preferences, About };
 
 // The navigation column: one row per page, the current one marked like Steam's lists.
 void draw_navigation(Page& page, const ui::Strings& t, float s) {
@@ -115,6 +115,7 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
     } rows[] = {{Page::Controller, t.nav_controller},
                 {Page::Test, t.nav_test},
                 {Page::Audio, t.nav_audio},
+                {Page::Diagnostic, t.nav_diagnostic},
                 {Page::Preferences, t.nav_preferences},
                 {Page::About, t.nav_about}};
     const float height = 38 * s;
@@ -296,6 +297,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 break;
             case Page::Audio:
                 ui::draw_audio_page(context, audio);
+                break;
+            case Page::Diagnostic:
+                ui::draw_diagnostic_page(context);
                 break;
             case Page::Preferences:
                 ui::draw_preferences_page(context);

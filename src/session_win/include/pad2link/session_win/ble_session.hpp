@@ -45,6 +45,7 @@ struct BleSessionStatus {
     bool usb = false;
     double connection_interval_ms = 0;
     double report_hz = 0;
+    usb_emu::LatencySummary latency;  // Bluetooth notification -> virtual controller -> host
     bridge::Bridge::Stats bridge;  // battery, jack, headset and microphone streams...
 };
 

@@ -10,6 +10,7 @@ struct Strings {
     const char* nav_controller;
     const char* nav_test;
     const char* nav_audio;
+    const char* nav_diagnostic;
     const char* nav_preferences;
     const char* nav_about;
     // Test the inputs
@@ -114,12 +115,36 @@ struct Strings {
     const char* credits_software;
     const char* license;
     const char* trademark;
+    // Diagnostic (values with %s get localised numbers)
+    const char* diagnostic;  // the page's title
+    const char* diag_rate;
+    const char* diag_rate_value;  // "%s Hz, jitter %s ms"
+    const char* diag_interval;
+    const char* diag_latency;
+    const char* diag_latency_value;  // median, 99 %, max
+    const char* diag_latency_text;
+    const char* diag_virtual;
+    const char* diag_attached;
+    const char* diag_detached;
+    const char* diag_usbip_missing;
+    const char* diag_report;
+    const char* diag_commands;
+    const char* diag_commands_value;  // forwarded, cache, local, blocked, unanswered
+    const char* diag_headset;
+    const char* diag_microphone_value;  // packets, lost halves
+    const char* diag_on;
+    const char* diag_off;
+    const char* diag_steam_running;
+    const char* diag_steam_closed;
+    const char* copy_diagnostic;
+    const char* diag_text;
 };
 
 inline const Strings kFrench{
     "Manette",
     "Tester les entrées",
     "Audio",
+    "Diagnostic",
     "Préférences",
     "À propos",
     "Nintendo Switch 2 Pro Controller",
@@ -233,12 +258,35 @@ inline const Strings kFrench{
     "Logiciels : Dear ImGui, nanosvg, libopus, toml++, C++/WinRT, usbip-win2 ; police Ubuntu pour l'emblème.",
     "Logiciel libre sous licence MIT.",
     "Nintendo Switch est une marque de Nintendo. Pad2Link n'est ni affilié à Nintendo ni approuvé par Nintendo.",
+    "Diagnostic",
+    "Fréquence des rapports",
+    "%s Hz, gigue %s ms",
+    "Intervalle Bluetooth",
+    "Latence logicielle",
+    "médiane %s ms, 99 %% sous %s ms, max %s ms",
+    "De la notification Bluetooth à la remise du rapport à Windows, sur les deux dernières secondes.",
+    "Manette virtuelle",
+    "attachée",
+    "non attachée",
+    "absent : la manette virtuelle ne peut pas être attachée en Bluetooth",
+    "Rapport d'entrée",
+    "Commandes de Steam",
+    "%s relayées, %s depuis le cache, %s locales, %s bloquées, %s sans réponse",
+    "Son du casque",
+    "en cours (%s paquets, %s moitiés perdues)",
+    "en cours",
+    "arrêté",
+    "lancé",
+    "fermé",
+    "Copier le diagnostic",
+    "À joindre à un signalement de problème, avec le journal.",
 };
 
 inline const Strings kEnglish{
     "Controller",
     "Test inputs",
     "Audio",
+    "Diagnostics",
     "Preferences",
     "About",
     "Nintendo Switch 2 Pro Controller",
@@ -353,6 +401,28 @@ inline const Strings kEnglish{
     "Software: Dear ImGui, nanosvg, libopus, toml++, C++/WinRT, usbip-win2; the Ubuntu font for the emblem.",
     "Free software under the MIT licence.",
     "Nintendo Switch is a trademark of Nintendo. Pad2Link is neither affiliated with nor endorsed by Nintendo.",
+    "Diagnostics",
+    "Report rate",
+    "%s Hz, jitter %s ms",
+    "Bluetooth interval",
+    "Software latency",
+    "median %s ms, 99 %% under %s ms, max %s ms",
+    "From the Bluetooth notification to the report handed to Windows, over the last two seconds.",
+    "Virtual controller",
+    "attached",
+    "not attached",
+    "missing: the virtual controller cannot be attached over Bluetooth",
+    "Input report",
+    "Steam's commands",
+    "%s forwarded, %s from the cache, %s local, %s blocked, %s unanswered",
+    "Headset sound",
+    "on (%s packets, %s halves lost)",
+    "on",
+    "off",
+    "running",
+    "not running",
+    "Copy the diagnostics",
+    "To attach to a problem report, with the log.",
 };
 
 }  // namespace pad2link::ui
