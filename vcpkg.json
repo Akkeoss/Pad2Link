@@ -7,7 +7,7 @@
   "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
   "dependencies": [
     "gtest",
-    { "name": "cppwinrt", "platform": "windows" },
+    { "name": "cppwinrt", "features": [ "windowsapp" ], "platform": "windows" },
     { "name": "imgui", "features": [ "dx11-binding", "win32-binding" ], "platform": "windows" },
     { "name": "nanosvg", "platform": "windows" },
     { "name": "opus", "platform": "windows" },
