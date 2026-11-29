@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Akkeoss/Pad2Link/releases/latest"><img src="https://img.shields.io/github/v/release/Akkeoss/Pad2Link?label=version" alt="Latest version"></a>
+  <a href="https://github.com/Akkeoss/Pad2Link/actions/workflows/ci.yml"><img src="https://github.com/Akkeoss/Pad2Link/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-green" alt="MIT licence"></a>
 </p>
