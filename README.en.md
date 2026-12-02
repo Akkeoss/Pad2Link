@@ -17,7 +17,7 @@ buttons, gyro, rumble, headset and microphone all work.**
 The controller is seen as the genuine one, without Xbox controller emulation: Windows,
 DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
 
-<p align="center"><img src="assets/screenshots/en/test.png" alt="The Test inputs page: the controller drawing with A and ZR pressed, the left stick tilted, the gyroscope and the accelerometer" width="760"></p>
+<p align="center"><img src="assets/screenshots/en/test.png" alt="The Test inputs page: the controller drawing with A and R pressed, ZL and GR held, the sticks, the gyroscope and the accelerometer" width="760"></p>
 
 ## Highlights
 

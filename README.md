@@ -17,7 +17,7 @@ comme en USB : boutons, gyroscope, vibrations, casque et micro, tout fonctionne.
 La manette est reconnue comme la vraie, sans émulation de manette Xbox : Windows, DirectInput, les
 jeux SDL et Steam la voient telle qu'elle est, avec ses boutons GL, GR et C.
 
-<p align="center"><img src="assets/screenshots/fr/test.png" alt="La page Tester les entrées : le dessin de la manette avec A et ZR enfoncés, le stick gauche incliné, le gyroscope et l'accéléromètre" width="760"></p>
+<p align="center"><img src="assets/screenshots/fr/test.png" alt="La page Tester les entrées : le dessin de la manette avec A et R enfoncés, ZL et GR appuyés, les sticks, le gyroscope et l'accéléromètre" width="760"></p>
 
 ## Points forts
 
