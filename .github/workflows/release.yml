@@ -1,0 +1,89 @@
+# A release from a version tag (tools/release.sh, then git push origin main vX.Y.Z): the MSVC build
+# and its tests, Pad2Link-X.Y.Z-setup.exe, and a DRAFT release on GitHub with the CHANGELOG.md
+# notes and the installer's SHA-256. Publishing the draft (by hand) is what offers the version to
+# Pad2Link's online updates. See docs/RELEASE.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write  # the draft release and its asset
+
+jobs:
+  release:
+    name: Build and draft the release
+    runs-on: windows-latest
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-binary-cache
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag against the version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".Substring(1)
+          $line = Select-String -Path CMakeLists.txt -Pattern '^\s+VERSION (\d+\.\d+\.\d+)$' | Select-Object -First 1
+          $version = $line.Matches[0].Groups[1].Value
+          if ($tag -ne $version) { throw "tag ${{ github.ref_name }}, but CMakeLists.txt says $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: tools/release-notes.ps1 -Version $env:VERSION -Out notes.md
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}\vcpkg-binary-cache
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+          git clone --quiet https://github.com/microsoft/vcpkg "$env:RUNNER_TEMP\vcpkg"
+          & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          "VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Configure
+        run: cmake --preset windows-release
+      - name: Build
+        run: cmake --build --preset windows-release
+      - name: Test
+        run: ctest --preset windows-release
+
+      - name: Name the installer, add its SHA-256 to the notes
+        shell: pwsh
+        run: |
+          $setup = "Pad2Link-$env:VERSION-setup.exe"
+          Copy-Item build\windows-release\apps\setup\pad2link-setup.exe $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -Path notes.md -Value "`nSHA-256 ($setup): $hash" -Encoding utf8NoBOM
+          "SETUP=$setup" >> $env:GITHUB_ENV
+
+      - name: Draft the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            # Run again for the same tag: the draft gets the new installer and notes.
+            gh release upload $tag $env:SETUP --clobber
+            gh release edit $tag --notes-file notes.md
+          } else {
+            gh release create $tag $env:SETUP --draft --verify-tag --title "Pad2Link $env:VERSION" --notes-file notes.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed" }
+
+      - name: Keep the installer with the run
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pad2Link-${{ env.VERSION }}-setup
+          path: ${{ env.SETUP }}
+          if-no-files-found: error

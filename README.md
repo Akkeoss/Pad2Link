@@ -94,7 +94,8 @@ Pad2Link regarde une fois par jour si une nouvelle version est publiée ici (une
 GitHub, rien sur toi). Si oui, une notification l'annonce et la fenêtre propose **Mettre à jour** :
 le téléchargement est vérifié (SHA-256), puis Pad2Link se ferme, se met à jour et redémarre en
 quelques secondes, sans invite administrateur. Les mises à jour peuvent aussi s'installer toutes
-seules. La page **À propos** permet de vérifier à la demande.
+seules. La page **À propos** permet de vérifier à la demande. Les nouveautés de chaque version sont
+dans [CHANGELOG.md](CHANGELOG.md).
 
 ## Désinstallation
 
@@ -148,6 +149,9 @@ Les exécutables : `pad2link-daemon` (l'icône et le pont Bluetooth), `pad2link-
 `pad2link-setup` (l'installeur, qui embarque celui d'usbip-win2, téléchargé et vérifié par CMake),
 `pad2link-fastlink` (l'étape administrateur de la liaison rapide) et `pad2link-cli` (diagnostic et
 recherche).
+
+Chaque push compile aussi Pad2Link sur GitHub (MSVC, tests) et garde l'installeur deux semaines
+dans les artefacts du run. Pour publier une version : [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Structure
 

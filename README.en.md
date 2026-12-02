@@ -91,6 +91,7 @@ Once a day, Pad2Link looks for a new release here (a plain request to GitHub, no
 When there is one, a notification says so and the window offers **Update**: the download is
 checked (SHA-256), then Pad2Link closes, updates and starts again in a few seconds, without an
 administrator prompt. Updates can also install themselves. The **About** page checks on demand.
+What each version brings is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Uninstalling
 
@@ -144,6 +145,9 @@ The executables: `pad2link-daemon` (the icon and the Bluetooth bridge), `pad2lin
 window), `pad2link-setup` (the installer, which carries usbip-win2's, downloaded and checked by
 CMake), `pad2link-fastlink` (the fast link's administrator step) and `pad2link-cli` (diagnostics
 and research).
+
+Every push also builds Pad2Link on GitHub (MSVC, tests) and keeps the installer for two weeks in
+the run's artifacts. Releasing a version: [docs/RELEASE.md](docs/RELEASE.md) (in French).
 
 ## Layout
 
