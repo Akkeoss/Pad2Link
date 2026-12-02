@@ -80,10 +80,3 @@ jobs:
             gh release create $tag $env:SETUP --draft --verify-tag --title "Pad2Link $env:VERSION" --notes-file notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release failed" }
-
-      - name: Keep the installer with the run
-        uses: actions/upload-artifact@v7
-        with:
-          name: Pad2Link-${{ env.VERSION }}-setup
-          path: ${{ env.SETUP }}
-          if-no-files-found: error
