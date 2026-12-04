@@ -32,6 +32,16 @@ Le numéro que les LED de la manette affichent, de 1 à 8. Le changement s'appli
 Bluetooth comme en USB. Quand Steam utilise la manette, il choisit lui-même le numéro selon la
 place du joueur dans la partie.
 
+## Extinction automatique
+
+*Par défaut : après 15 minutes.*
+
+En Bluetooth, la manette s'éteint d'elle-même quand personne ne s'en sert pendant la durée choisie
+(5, 10, 15 ou 30 minutes, une heure, ou jamais), pour économiser sa batterie. Un appui sur
+n'importe quel bouton la rallume et la reconnecte. Compte comme une utilisation : un bouton, un
+stick qu'on bouge, ou le casque et le micro de la manette quand Windows s'en sert (musique, appel).
+Branchée par câble, elle ne s'éteint pas.
+
 ## Son sur la manette quand un casque y est branché
 
 *Activée par défaut.*

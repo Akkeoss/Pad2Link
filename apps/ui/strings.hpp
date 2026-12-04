@@ -119,6 +119,10 @@ struct Strings {
     const char* player_title;
     const char* player_text;
     const char* player_label;  // followed by the number
+    const char* auto_off_title;
+    const char* auto_off_text;
+    const char* auto_off_after;  // followed by a duration
+    const char* auto_off_never;
     const char* more;
     const char* less;
     const char* audio_title;
@@ -313,6 +317,11 @@ inline const Strings kFrench{
     "Numéro de joueur",
     "Les LED de la manette affichent ce numéro. Steam choisit le sien quand il utilise la manette.",
     "Joueur ",
+    "Extinction automatique",
+    "En Bluetooth, la manette s'éteint quand personne ne s'en sert, pour économiser sa batterie. Un appui sur un "
+    "bouton la rallume. Elle reste allumée tant que le casque ou le micro sont utilisés.",
+    "Après ",
+    "Jamais",
     "En savoir plus",
     "Masquer les détails",
     "Son sur la manette quand un casque y est branché",
@@ -519,6 +528,11 @@ inline const Strings kEnglish{
     "Player number",
     "The controller's LEDs show this number. Steam picks its own when it uses the controller.",
     "Player ",
+    "Automatic power-off",
+    "Over Bluetooth, the controller switches off when nobody uses it, to save its battery. A button press switches "
+    "it on again. It stays on while the headset or the microphone is in use.",
+    "After ",
+    "Never",
     "Learn more",
     "Hide the details",
     "Sound on the controller when a headset is plugged in",

@@ -42,6 +42,10 @@ bool valid_language(const std::string& language) { return language == "auto" || 
 
 bool valid_theme(const std::string& theme) { return theme == "auto" || theme == "dark" || theme == "light"; }
 
+bool valid_auto_off(int minutes) {
+    return minutes == 0 || minutes == 5 || minutes == 10 || minutes == 15 || minutes == 30 || minutes == 60;
+}
+
 Settings load_settings(const fs::path& file) {
     Settings settings;
     std::error_code ec;
@@ -62,6 +66,10 @@ Settings load_settings(const fs::path& file) {
         const int player = table["controller"]["player"].value_or(settings.player);
         if (player >= 1 && player <= 8) {
             settings.player = player;
+        }
+        const int auto_off = table["controller"]["auto_off_minutes"].value_or(settings.auto_off_minutes);
+        if (valid_auto_off(auto_off)) {
+            settings.auto_off_minutes = auto_off;
         }
         const std::string theme = table["general"]["theme"].value_or(settings.theme);
         if (valid_theme(theme)) {
@@ -90,7 +98,7 @@ bool save_settings(const fs::path& file, const Settings& settings) {
     }
     const toml::table table{
         {"general", toml::table{{"language", settings.language}, {"theme", settings.theme}}},
-        {"controller", toml::table{{"player", settings.player}}},
+        {"controller", toml::table{{"player", settings.player}, {"auto_off_minutes", settings.auto_off_minutes}}},
         {"audio", toml::table{{"auto_switch", settings.auto_audio_switch},
                               {"keep_headset_ready", settings.keep_headset_ready},
                               {"previous_devices", devices}}},

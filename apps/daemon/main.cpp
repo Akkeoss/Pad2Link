@@ -497,7 +497,8 @@ ipc::Message settings_reply() {
             {"check_updates", app.settings.check_updates ? "1" : "0"},
             {"language", app.settings.language},
             {"theme", app.settings.theme},
-            {"player", std::to_string(app.settings.player)}};
+            {"player", std::to_string(app.settings.player)},
+            {"auto_off", std::to_string(app.settings.auto_off_minutes)}};
 }
 
 fs::path local_app_data();
@@ -872,6 +873,75 @@ ipc::Message status_reply() {
 // latest wins. On the transport threads (Bluetooth bridge, USB HID reader).
 std::atomic<long long> last_input_ms{0};
 
+// The controller's last use, for the automatic power-off: a button, a stick moved noticeably (on
+// the session thread), or the headset or microphone used by Windows (from the status).
+struct Activity {
+    std::mutex mutex;
+    pad2link::transport::Clock::time_point last = pad2link::transport::Clock::now();
+    std::uint32_t buttons = 0;
+    std::array<int, 4> sticks{};  // 12-bit positions at the last use
+} activity;
+
+constexpr int kStickMove = 120;  // of 4096: a hand on the stick, not its noise
+
+void note_input(const pad2link::transport::InputReport& report) {
+    const auto state = proto::parse_usb_report(report.bytes);
+    if (!state) {
+        return;
+    }
+    const std::array<int, 4> sticks = {state->left.x, state->left.y, state->right.x, state->right.y};
+    std::lock_guard lock(activity.mutex);
+    bool used = state->buttons != activity.buttons;
+    for (std::size_t i = 0; i < sticks.size(); ++i) {
+        used = used || std::abs(sticks[i] - activity.sticks[i]) > kStickMove;
+    }
+    if (used) {
+        activity.last = report.received;
+        activity.buttons = state->buttons;
+        activity.sticks = sticks;
+    }
+}
+
+void note_use() {
+    std::lock_guard lock(activity.mutex);
+    activity.last = pad2link::transport::Clock::now();
+}
+
+// The automatic power-off (Bluetooth): 06/02 once the controller was not used for the chosen time.
+// Each status (about every 2 s while connected), on the UI thread.
+void check_auto_off() {
+    const View v = current_view();
+    static bool was_connected = false;
+    const bool connected = v.link == View::Link::Bluetooth;
+    if (connected && !was_connected) {
+        note_use();  // a connection is a use: counted from now
+    }
+    was_connected = connected;
+    if (!connected || app.settings.auto_off_minutes <= 0) {
+        return;
+    }
+    BleSessionStatus status;
+    {
+        std::lock_guard lock(app.mutex);
+        status = app.status;
+    }
+    if (status.audio_in_use) {
+        note_use();
+        return;
+    }
+    pad2link::transport::Clock::time_point last;
+    {
+        std::lock_guard lock(activity.mutex);
+        last = activity.last;
+    }
+    if (pad2link::transport::Clock::now() - last >= std::chrono::minutes(app.settings.auto_off_minutes)) {
+        if (app.session->power_off()) {
+            app.log.write("automatic power-off: not used for " + std::to_string(app.settings.auto_off_minutes) + " min");
+        }
+        note_use();  // not again before the next period
+    }
+}
+
 // The controller's report rate and the jitter of its intervals, over one-second windows.
 struct InputRate {
     std::mutex mutex;
@@ -1148,6 +1218,19 @@ ipc::Message answer(const ipc::Message& request) {
             }
             return settings_reply();
         }
+        if (name == "auto_off") {
+            char* end = nullptr;
+            const long minutes = std::strtol(value.c_str(), &end, 10);
+            if (value.empty() || *end != '\0' || !valid_auto_off(static_cast<int>(minutes))) {
+                return {{"ok", "0"}, {"error", "auto_off must be 0, 5, 10, 15, 30 or 60 (minutes)"}};
+            }
+            if (app.settings.auto_off_minutes != minutes) {
+                app.settings.auto_off_minutes = static_cast<int>(minutes);
+                save_settings(app.settings_path, app.settings);
+                app.log.write(minutes == 0 ? "automatic power-off: never" : "automatic power-off: after " + value + " min");
+            }
+            return settings_reply();
+        }
         if (name == "theme") {
             if (!valid_theme(value)) {
                 return {{"ok", "0"}, {"error", "theme must be auto, dark or light"}};
@@ -1280,6 +1363,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         case kAudioMessage: {
             if (message == kStatusMessage) {
                 apply_motion_lease();  // ends it within 2 s once the test page is gone
+                check_auto_off();
                 update_tray(false);
             } else {
                 app.audio_event_pending = false;
@@ -1416,7 +1500,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     options.player = app.settings.player;
     app.session = std::make_unique<BleSession>(options);
     app.session->on_log([](const std::string& line) { app.log.write(line); });
-    app.session->on_input([](const pad2link::transport::InputReport& r) { publish_input("bluetooth", r); });
+    app.session->on_input([](const pad2link::transport::InputReport& r) {
+        if (!r.headset) {
+            note_input(r);
+        }
+        publish_input("bluetooth", r);
+    });
     app.session->on_imu(receive_imu);
     app.session->on_status([](const BleSessionStatus& s) {
         {

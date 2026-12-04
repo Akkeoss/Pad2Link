@@ -187,6 +187,7 @@ void DaemonLink::refresh() {
         s.language = ipc::get(*reply, "language").value_or("auto");
         s.theme = ipc::get(*reply, "theme").value_or("auto");
         s.player = std::atoi(ipc::get(*reply, "player").value_or("1").c_str());
+        s.auto_off = std::atoi(ipc::get(*reply, "auto_off").value_or("15").c_str());
         s.auto_update = ipc::get(*reply, "auto_update") == "1";
         s.check_updates = ipc::get(*reply, "check_updates").value_or("1") == "1";
     }
@@ -225,6 +226,8 @@ void DaemonLink::set_setting(const std::string& name, const std::string& value) 
         settings_.theme = value;
     } else if (name == "player") {
         settings_.player = std::atoi(value.c_str());
+    } else if (name == "auto_off") {
+        settings_.auto_off = std::atoi(value.c_str());
     }
     pending_.push_back({{"command", "set"}, {"name", name}, {"value", value}});
 }

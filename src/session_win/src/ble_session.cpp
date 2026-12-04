@@ -299,7 +299,13 @@ struct BleSession::Impl {
         // Headphones: the host's PCM (one 192-byte packet per ms) -> FIFO -> software volume ->
         // Opus -> ...2b06, while the host plays on them (the bridge sends the headset sequence).
         bridge::PcmFifo headphones;
-        device.on_headphone_audio([&headphones](proto::ByteSpan pcm) { headphones.push(pcm); });
+        Clock::time_point host_audio{};  // the host's last headphone packet, on the USB/IP thread
+        std::mutex host_audio_mutex;
+        device.on_headphone_audio([&headphones, &host_audio, &host_audio_mutex](proto::ByteSpan pcm) {
+            headphones.push(pcm);
+            std::lock_guard lock(host_audio_mutex);
+            host_audio = Clock::now();
+        });
         audio_win::HeadsetStreamer streamer;
         const auto read_headphones = [&headphones, &device](std::int16_t* pcm) {
             if (!headphones.read_frame(pcm)) {
@@ -523,9 +529,15 @@ struct BleSession::Impl {
                 log(text);
                 shown_interval = interval_now;
             }
+            bool audio_in_use = b.microphone;
+            {
+                std::lock_guard lock(host_audio_mutex);
+                audio_in_use = audio_in_use || now - host_audio < 5s;
+            }
             publish([&](BleSessionStatus& st) {
                 st.attached = attached;
                 st.report_hz = hz;
+                st.audio_in_use = audio_in_use;
                 if (interval_now > 0) {
                     st.connection_interval_ms = interval_now;
                 }

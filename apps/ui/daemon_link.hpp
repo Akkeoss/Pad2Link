@@ -62,6 +62,7 @@ struct SettingsSnapshot {
     std::string language;  // auto, fr or en
     std::string theme;     // auto, dark or light
     int player = 1;        // the LEDs' player number, 1..8
+    int auto_off = 15;     // minutes without use before the controller is switched off; 0: never
     bool auto_update = false;
     bool check_updates = true;
 };

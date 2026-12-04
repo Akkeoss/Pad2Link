@@ -118,6 +118,17 @@ void draw_preferences_page(PageContext& c) {
         players.push_back({kPlayerValues[n - 1], std::string(t.player_label) + std::to_string(n)});
     }
     draw_choice(c, "player", t.player_title, t.player_text, std::to_string(settings.player), players, enabled);
+    ImGui::Dummy(ImVec2(0, 14 * s));
+
+    // The automatic power-off.
+    draw_choice(c, "auto_off", t.auto_off_title, t.auto_off_text, std::to_string(settings.auto_off),
+                {{"5", std::string(t.auto_off_after) + "5 min"},
+                 {"10", std::string(t.auto_off_after) + "10 min"},
+                 {"15", std::string(t.auto_off_after) + "15 min"},
+                 {"30", std::string(t.auto_off_after) + "30 min"},
+                 {"60", std::string(t.auto_off_after) + "1 h"},
+                 {"0", t.auto_off_never}},
+                enabled);
     ImGui::Dummy(ImVec2(0, 22 * s));
     static bool open[5] = {};
     const Option options[] = {

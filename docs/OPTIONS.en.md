@@ -32,6 +32,15 @@ The number the controller's LEDs show, from 1 to 8. The change applies at once, 
 over USB. When Steam uses the controller, it picks the number itself from the player's place in
 the game.
 
+## Automatic power-off
+
+*Default: after 15 minutes.*
+
+Over Bluetooth, the controller switches itself off when nobody uses it for the chosen time (5, 10,
+15 or 30 minutes, one hour, or never), to save its battery. Any button switches it on and
+reconnects it. A use is a button, a stick being moved, or the controller's headset and
+microphone while Windows uses them (music, a call). Plugged in by cable, it does not switch off.
+
 ## Sound on the controller when a headset is plugged in
 
 *On by default.*

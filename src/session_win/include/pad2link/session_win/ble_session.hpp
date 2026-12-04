@@ -64,6 +64,9 @@ struct BleSessionStatus {
     // Windows holds a pairing with the connected controller (the fast link taken): it sets the
     // connection interval itself, 7.5 ms once the GATT services are set up.
     bool windows_paired = false;
+    // Windows sent sound to the headset or recorded its microphone in the last few seconds (the
+    // silence that keeps the output ready does not count).
+    bool audio_in_use = false;
 };
 
 [[nodiscard]] std::string format_address(std::uint64_t address);
