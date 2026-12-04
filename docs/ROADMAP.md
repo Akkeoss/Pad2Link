@@ -44,8 +44,8 @@
   gyroscope compensée par logiciel, sans rien écrire dans la manette.
 - **Paquet winget** : `winget install Pad2Link`, depuis le gestionnaire de paquets de Windows (il
   faudra une installation silencieuse dans l'installeur).
-- Signer l'installeur et les exécutables (SignPath ou OSSign, pour les projets libres), pour que
-  SmartScreen ne les signale plus.
+- Signer l'installeur et les exécutables (SignPath Foundation, gratuit pour les projets libres),
+  pour que SmartScreen ne les signale plus.
 
 ## Plus tard
 
@@ -53,8 +53,14 @@
 - Lecteur NFC (amiibo).
 - Joy-Con 2 et manette GameCube Nintendo Switch Online.
 - Linux et macOS ; un dongle (ESP32, nRF52840) qui réutiliserait la bibliothèque de protocole.
-- Un pilote USB virtuel propre au projet, à la place d'usbip-win2. C'est un gros chantier : un
-  pilote doit être signé par Microsoft, ce qui demande un certificat payant.
+
+## Écarté
+
+- **Un pilote USB virtuel propre au projet**, à la place d'usbip-win2. Windows ne charge un pilote
+  noyau que s'il est signé par Microsoft, ce qui demande un certificat EV payant, et Pad2Link est
+  entièrement gratuit. La seule voie gratuite connue, OSSign, qui faisait signer les pilotes de
+  certains projets libres, a suspendu ses candidatures. usbip-win2, un logiciel libre déjà signé
+  par Microsoft, reste la base ; le mode manette Xbox passera aussi par lui.
 
 ## Limites connues
 
