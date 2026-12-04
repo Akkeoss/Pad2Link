@@ -168,8 +168,11 @@ dans les artefacts du run. Pour publier une version : [docs/RELEASE.md](docs/REL
 ## Contribuer
 
 Les captures de la vraie manette sont précieuses : voir [docs/CAPTURE.md](docs/CAPTURE.md). Pour
-signaler un problème, joins le texte de **Copier le diagnostic** (page Diagnostic) et le journal
-(`%LOCALAPPDATA%\Pad2Link\logs`). Les captures d'écran de ce README se refont avec
+signaler un problème, ouvre un [signalement](https://github.com/Akkeoss/Pad2Link/issues/new/choose) :
+le formulaire demande le texte de **Copier le diagnostic** (page Diagnostic) et le journal
+(`%LOCALAPPDATA%\Pad2Link\logs`). Si Pad2Link plante, il y écrit aussi un fichier `.dmp` : signale
+qu'il existe, sans le joindre publiquement (il peut contenir des bribes de sa mémoire). Les captures
+d'écran de ce README se refont avec
 `tools/screenshots/capture.ps1`. Les commits suivent
 [Conventional Commits](https://www.conventionalcommits.org/). La suite est dans la
 [feuille de route](docs/ROADMAP.md).

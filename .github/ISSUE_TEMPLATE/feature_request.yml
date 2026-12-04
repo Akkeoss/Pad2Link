@@ -1,0 +1,21 @@
+name: Idée / Feature request
+description: Une amélioration ou une nouveauté. / An improvement or something new.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        La suite prévue est dans la [feuille de route](https://github.com/Akkeoss/Pad2Link/blob/main/docs/ROADMAP.md) : jette un œil avant, l'idée y est peut-être déjà.
+        What comes next is in the [roadmap](https://github.com/Akkeoss/Pad2Link/blob/main/docs/ROADMAP.md) (in French): have a look first, the idea may already be there.
+  - type: textarea
+    id: idea
+    attributes:
+      label: L'idée / The idea
+      description: Ce que Pad2Link devrait faire. / What Pad2Link should do.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Pour quoi faire ? / What for?
+      description: Le jeu, l'usage ou la gêne qui t'y fait penser. / The game, the use or the annoyance behind it.

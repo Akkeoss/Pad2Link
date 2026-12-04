@@ -164,8 +164,11 @@ the run's artifacts. Releasing a version: [docs/RELEASE.md](docs/RELEASE.md) (in
 ## Contributing
 
 Captures of the real controller are valuable: see [docs/CAPTURE.md](docs/CAPTURE.md). To report a
-problem, attach the text from **Copy the diagnostics** (Diagnostics page) and the log
-(`%LOCALAPPDATA%\Pad2Link\logs`). This README's screenshots are made again with
+problem, open an [issue](https://github.com/Akkeoss/Pad2Link/issues/new/choose): the form asks for
+the text from **Copy the diagnostics** (Diagnostics page) and the log
+(`%LOCALAPPDATA%\Pad2Link\logs`). If Pad2Link crashes, it also writes a `.dmp` file there: say it
+exists, without attaching it publicly (it may hold bits of its memory). This README's screenshots
+are made again with
 `tools/screenshots/capture.ps1`. Commits follow
 [Conventional Commits](https://www.conventionalcommits.org/). What comes next is in the
 [roadmap](docs/ROADMAP.md) (in French).

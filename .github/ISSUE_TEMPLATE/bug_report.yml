@@ -1,0 +1,57 @@
+name: Problème / Bug report
+description: Quelque chose ne marche pas. / Something does not work.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps de signaler un problème ! Le diagnostic de Pad2Link aide beaucoup à trouver la cause.
+        Thanks for taking the time to report a problem! Pad2Link's diagnostics help a lot to find the cause.
+  - type: input
+    id: version
+    attributes:
+      label: Version de Pad2Link / Pad2Link version
+      description: Page « À propos » de la fenêtre. / The window's About page.
+      placeholder: "1.0.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: link
+    attributes:
+      label: Connexion de la manette / Controller connection
+      options:
+        - Bluetooth
+        - USB
+        - Les deux / Both
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version de Windows / Windows version
+      placeholder: "Windows 11 24H2"
+  - type: textarea
+    id: what
+    attributes:
+      label: Que se passe-t-il ? / What happens?
+      description: Ce que tu fais, ce que tu attends, ce qui arrive. / What you do, what you expect, what happens.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic / Diagnostics
+      description: |
+        Page Diagnostic > « Copier le diagnostic », puis colle ici (ni numéro de série ni adresse dedans).
+        Diagnostics page > "Copy the diagnostics", then paste here (no serial number or address in it).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Journal / Log
+      description: |
+        Les dernières lignes de `daemon.log` (Préférences > « Ouvrir le dossier des journaux »). Il contient l'adresse Bluetooth de ta manette : masque-la si tu préfères. Si un fichier `.dmp` s'y trouve (un plantage), dis-le ici, sans le joindre : il peut contenir des bribes de la mémoire de Pad2Link, on conviendra d'un moyen de l'envoyer.
+        The last lines of `daemon.log` (Preferences > "Open the log folder"). It holds your controller's Bluetooth address: mask it if you prefer. If a `.dmp` file is there (a crash), say so here without attaching it: it may hold bits of Pad2Link's memory, we will agree on a way to send it.
+      render: text
