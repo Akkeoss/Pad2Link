@@ -31,7 +31,8 @@ DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
 - **Responsive**: less than 0.3 ms added for 99 % of the reports, and an exchange every 7.5 ms with
   the fast link.
 - **Simple**: an installer without administrator rights, pairing from the window, a notification
-  area icon with the battery, one-click updates. In English and French.
+  area icon with the battery, a forgotten controller switched off by itself, one-click updates. In
+  English and French, with a light or dark theme.
 
 ## Installation
 
@@ -75,13 +76,14 @@ DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
   </tr>
   <tr>
     <td><img src="assets/screenshots/en/diagnostic.png" alt="The Diagnostics page: report rate, Bluetooth interval, latency, virtual controller"></td>
-    <td><img src="assets/screenshots/en/preferences.png" alt="The Preferences page: language, audio switch, headset output kept ready, start with Windows"></td>
+    <td><img src="assets/screenshots/en/preferences.png" alt="The Preferences page: language, theme, player number, automatic power-off, audio switch, headset output kept ready, start with Windows, updates"></td>
   </tr>
   <tr>
     <td><b>Diagnostics</b>: link, latency, virtual controller; to copy into a problem
     report.</td>
-    <td><b>Preferences</b>: language, light or dark theme, audio switch, start with Windows,
-    automatic updates. Explained in <a href="docs/OPTIONS.en.md">docs/OPTIONS.en.md</a>.</td>
+    <td><b>Preferences</b>: language, light or dark theme, player number, automatic power-off,
+    audio switch, start with Windows, updates. Explained in
+    <a href="docs/OPTIONS.en.md">docs/OPTIONS.en.md</a>.</td>
   </tr>
 </table>
 

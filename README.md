@@ -31,8 +31,8 @@ jeux SDL et Steam la voient telle qu'elle est, avec ses boutons GL, GR et C.
 - **Réactive** : moins de 0,3 ms ajoutées pour 99 % des rapports, et un échange toutes les 7,5 ms
   avec la liaison rapide.
 - **Simple** : un installeur sans droits administrateur, l'appairage depuis la fenêtre, une icône
-  dans la zone de notification avec la batterie, des mises à jour en un clic. En français et en
-  anglais.
+  dans la zone de notification avec la batterie, l'extinction automatique de la manette oubliée,
+  des mises à jour en un clic. En français et en anglais, en thème clair ou sombre.
 
 ## Installation
 
@@ -78,13 +78,14 @@ jeux SDL et Steam la voient telle qu'elle est, avec ses boutons GL, GR et C.
   </tr>
   <tr>
     <td><img src="assets/screenshots/fr/diagnostic.png" alt="La page Diagnostic : fréquence des rapports, intervalle Bluetooth, latence, manette virtuelle"></td>
-    <td><img src="assets/screenshots/fr/preferences.png" alt="La page Préférences : langue, bascule audio, sortie casque prête, démarrage avec Windows"></td>
+    <td><img src="assets/screenshots/fr/preferences.png" alt="La page Préférences : langue, thème, numéro de joueur, extinction automatique, bascule audio, sortie casque prête, démarrage avec Windows, mises à jour"></td>
   </tr>
   <tr>
     <td><b>Diagnostic</b> : liaison, latence, manette virtuelle ; à copier pour signaler un
     problème.</td>
-    <td><b>Préférences</b> : langue, thème clair ou sombre, bascule audio, démarrage avec Windows,
-    mises à jour automatiques. Expliquées dans <a href="docs/OPTIONS.md">docs/OPTIONS.md</a>.</td>
+    <td><b>Préférences</b> : langue, thème clair ou sombre, numéro de joueur, extinction
+    automatique, bascule audio, démarrage avec Windows, mises à jour. Expliquées dans
+    <a href="docs/OPTIONS.md">docs/OPTIONS.md</a>.</td>
   </tr>
 </table>
 
