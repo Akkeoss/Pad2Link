@@ -24,7 +24,8 @@ DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
 - **Bluetooth and USB**: plugging the cable in moves the controller to USB; unplugged, a button
   press brings it back over Bluetooth.
 - **Every input**: every button, sticks calibrated with the controller's own calibration,
-  gyroscope and accelerometer, rumble, player LEDs.
+  gyroscope and accelerometer, rumble, player LEDs showing the number you choose. The test page
+  shows every press, and the sticks' trail reveals their reach and drift.
 - **Headset and microphone** plugged into the controller, over Bluetooth as over USB. Windows
   switches to the headset when it is plugged in and back to your own devices when it is unplugged,
   with the volume brought down to 70 % at most for your ears.
@@ -92,8 +93,8 @@ DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
 Once a day, Pad2Link looks for a new release here (a plain request to GitHub, nothing about you).
 When there is one, a notification says so and the window offers **Update**: the download is
 checked (SHA-256), then Pad2Link closes, updates and starts again in a few seconds, without an
-administrator prompt. Updates can also install themselves. The **About** page checks on demand.
-What each version brings is in [CHANGELOG.md](CHANGELOG.md).
+administrator prompt. Updates can also install themselves, or the checks be turned off to look
+only on demand, from the **About** page. What each version brings is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Uninstalling
 

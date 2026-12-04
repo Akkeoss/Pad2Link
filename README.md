@@ -24,7 +24,8 @@ jeux SDL et Steam la voient telle qu'elle est, avec ses boutons GL, GR et C.
 - **Bluetooth et USB** : brancher le câble fait passer la manette en USB, le retirer la ramène en
   Bluetooth d'un appui sur un bouton.
 - **Toutes les entrées** : chaque bouton, sticks calibrés avec la calibration de la manette,
-  gyroscope et accéléromètre, vibrations, LED du joueur.
+  gyroscope et accéléromètre, vibrations, LED du joueur au numéro de ton choix. La page de test
+  montre chaque appui, et la traînée des sticks révèle leur course et leur dérive.
 - **Casque et micro** branchés sur la manette, en Bluetooth comme en USB. Windows bascule sur le
   casque quand on le branche et revient à tes appareils quand on le retire, avec un volume ramené à
   70 % au plus pour tes oreilles.
@@ -95,8 +96,8 @@ Pad2Link regarde une fois par jour si une nouvelle version est publiée ici (une
 GitHub, rien sur toi). Si oui, une notification l'annonce et la fenêtre propose **Mettre à jour** :
 le téléchargement est vérifié (SHA-256), puis Pad2Link se ferme, se met à jour et redémarre en
 quelques secondes, sans invite administrateur. Les mises à jour peuvent aussi s'installer toutes
-seules. La page **À propos** permet de vérifier à la demande. Les nouveautés de chaque version sont
-dans [CHANGELOG.md](CHANGELOG.md).
+seules, ou la recherche se couper pour ne vérifier qu'à la demande, depuis la page **À propos**.
+Les nouveautés de chaque version sont dans [CHANGELOG.md](CHANGELOG.md).
 
 ## Désinstallation
 

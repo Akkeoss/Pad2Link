@@ -15,7 +15,10 @@
 - **Latence logicielle** : de la notification Bluetooth à la remise du rapport à Windows, 99 % des
   rapports passent en moins de 0,3 ms (mesure affichée dans la page Diagnostic).
 - **Application** : une icône dans la zone de notification (batterie, état, menu) et une fenêtre
-  en français et en anglais : Manette, Tester les entrées, Audio, Diagnostic, Préférences, À propos.
+  en français et en anglais, en thème clair ou sombre (celui de Windows par défaut) : Manette,
+  Tester les entrées (avec la traînée des sticks), Audio, Diagnostic, Préférences, À propos.
+- **Réglages de la manette** : numéro de joueur affiché par les LED, extinction automatique en
+  Bluetooth quand personne ne s'en sert (15 minutes par défaut), pour économiser sa batterie.
 - **Appairage depuis la fenêtre**, avec un avertissement quand il remplace celui d'une console (la
   manette ne garde qu'un seul appareil).
 - **Liaison rapide** (7,5 ms au lieu de 15 ms, nécessaire au son du casque et au micro en
@@ -31,6 +34,10 @@
 
 ## Ensuite
 
+- **Mode manette Xbox (XInput)**, pour les jeux hors Steam qui ne reconnaissent que les manettes
+  Xbox : la manette virtuelle se présenterait en manette Xbox 360, avec le pilote intégré à
+  Windows, au choix dans les Préférences (avec l'inversion A/B et X/Y). Sans gyroscope dans ce
+  mode.
 - Signer l'installeur et les exécutables (SignPath ou OSSign, pour les projets libres), pour que
   SmartScreen ne les signale plus.
 
