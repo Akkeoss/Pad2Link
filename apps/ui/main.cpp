@@ -11,6 +11,7 @@
 #include "controller_view.hpp"
 #include "daemon_link.hpp"
 #include "imgui.h"
+#include "pad2link/crash_win/crash_dump.hpp"
 #include "pad2link/ui_host/window.hpp"
 #include "pages.hpp"
 #include "strings.hpp"
@@ -91,6 +92,7 @@ std::optional<Screenshot> screenshot_mode() {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    pad2link::crash_win::install_crash_dumps(L"pad2link-ui");
     const bool windows_french = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
     const auto shot = screenshot_mode();
     // One window: a second start (the icon's menu, a shortcut) brings the open one to the front.

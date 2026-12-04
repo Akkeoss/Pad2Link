@@ -27,6 +27,7 @@
 #include "autostart.hpp"
 #include "directinput.hpp"
 #include "pad2link/audio_win/default_devices.hpp"
+#include "pad2link/crash_win/crash_dump.hpp"
 #include "pad2link/ipc/pipe_win.hpp"
 #include "pad2link/protocol/motion.hpp"
 #include "pad2link/protocol/report.hpp"
@@ -1322,6 +1323,7 @@ fs::path local_app_data() {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    pad2link::crash_win::install_crash_dumps(L"pad2link-daemon");
     app.instance = instance;
     app.text = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH ? &kFrench : &kEnglish;
 

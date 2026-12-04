@@ -10,7 +10,7 @@ add_executable(pad2link-ui WIN32 main.cpp about_page.cpp audio_check.cpp audio_p
                            widgets.cpp
                            ${CMAKE_CURRENT_BINARY_DIR}/drawing.rc)
 target_include_directories(pad2link-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(pad2link-ui PRIVATE pad2link::protocol pad2link::version pad2link::ipc pad2link::audio_win
+target_link_libraries(pad2link-ui PRIVATE pad2link::protocol pad2link::version pad2link::ipc pad2link::audio_win pad2link::crash_win
                                           pad2link::ui_host NanoSVG::nanosvg user32 shell32 ole32)
 pad2link_set_warnings(pad2link-ui)
 pad2link_add_app_icon(pad2link-ui)
