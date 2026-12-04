@@ -38,16 +38,23 @@
   Xbox : la manette virtuelle se présenterait en manette Xbox 360, avec le pilote intégré à
   Windows, au choix dans les Préférences (avec l'inversion A/B et X/Y). Sans gyroscope dans ce
   mode.
+- **Page « Vibrations »** : l'intensité réglable (utile avec Steam en Bluetooth) et un test des
+  vibrations intégrées à la manette.
+- **Page « Calibration »** : les calibrations d'usine et de l'utilisateur, et la dérive du
+  gyroscope compensée par logiciel, sans rien écrire dans la manette.
+- **Paquet winget** : `winget install Pad2Link`, depuis le gestionnaire de paquets de Windows (il
+  faudra une installation silencieuse dans l'installeur).
 - Signer l'installeur et les exécutables (SignPath ou OSSign, pour les projets libres), pour que
   SmartScreen ne les signale plus.
 
 ## Plus tard
 
+- **Plusieurs manettes en même temps**, pour le multijoueur local : l'architecture le prévoit.
 - Lecteur NFC (amiibo).
-- Joy-Con 2 et manette GameCube Nintendo Switch Online : l'architecture prévoit plusieurs
-  manettes.
+- Joy-Con 2 et manette GameCube Nintendo Switch Online.
 - Linux et macOS ; un dongle (ESP32, nRF52840) qui réutiliserait la bibliothèque de protocole.
-- Un pilote USB virtuel propre au projet, à la place d'usbip-win2.
+- Un pilote USB virtuel propre au projet, à la place d'usbip-win2. C'est un gros chantier : un
+  pilote doit être signé par Microsoft, ce qui demande un certificat payant.
 
 ## Limites connues
 
