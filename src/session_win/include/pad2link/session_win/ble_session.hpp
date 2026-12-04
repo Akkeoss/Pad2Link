@@ -96,6 +96,8 @@ public:
     void on_status(StatusHandler handler);
 
     void set_keep_headset_ready(bool keep);
+    // The player number (1..8) the LEDs show, at once if a controller is connected.
+    void set_player(int player);
 
     // Nintendo pairing with this PC: at once if the connected controller's host is not this PC,
     // otherwise the next controller that connects (pressing its SYNC button) within kPairingWait.

@@ -24,6 +24,14 @@ Dark or light, for Pad2Link's window. With "Windows theme", it follows the mode 
 (Settings > Personalization > Colors), even when it changes while the window is open. The
 installer always follows Windows' theme.
 
+## Player number
+
+*Default: player 1.*
+
+The number the controller's LEDs show, from 1 to 8. The change applies at once, over Bluetooth as
+over USB. When Steam uses the controller, it picks the number itself from the player's place in
+the game.
+
 ## Sound on the controller when a headset is plugged in
 
 *On by default.*

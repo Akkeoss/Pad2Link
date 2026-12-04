@@ -24,6 +24,14 @@ Sombre ou clair, pour la fenêtre de Pad2Link. Avec « Thème de Windows », ell
 pour les applications (Paramètres > Personnalisation > Couleurs), même s'il change pendant qu'elle
 est ouverte. L'installeur suit toujours le thème de Windows.
 
+## Numéro de joueur
+
+*Par défaut : joueur 1.*
+
+Le numéro que les LED de la manette affichent, de 1 à 8. Le changement s'applique aussitôt, en
+Bluetooth comme en USB. Quand Steam utilise la manette, il choisit lui-même le numéro selon la
+place du joueur dans la partie.
+
 ## Son sur la manette quand un casque y est branché
 
 *Activée par défaut.*

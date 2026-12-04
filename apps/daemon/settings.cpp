@@ -59,6 +59,10 @@ Settings load_settings(const fs::path& file) {
         if (valid_language(language)) {
             settings.language = language;
         }
+        const int player = table["controller"]["player"].value_or(settings.player);
+        if (player >= 1 && player <= 8) {
+            settings.player = player;
+        }
         const std::string theme = table["general"]["theme"].value_or(settings.theme);
         if (valid_theme(theme)) {
             settings.theme = theme;
@@ -86,6 +90,7 @@ bool save_settings(const fs::path& file, const Settings& settings) {
     }
     const toml::table table{
         {"general", toml::table{{"language", settings.language}, {"theme", settings.theme}}},
+        {"controller", toml::table{{"player", settings.player}}},
         {"audio", toml::table{{"auto_switch", settings.auto_audio_switch},
                               {"keep_headset_ready", settings.keep_headset_ready},
                               {"previous_devices", devices}}},

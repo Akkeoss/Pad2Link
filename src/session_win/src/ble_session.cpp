@@ -83,7 +83,9 @@ std::string format_address(std::uint64_t address) {
 }
 
 struct BleSession::Impl {
-    explicit Impl(BleSessionOptions o) : options(o), keep_headset_ready(o.keep_headset_ready) {}
+    explicit Impl(BleSessionOptions o)
+        : options(o), keep_headset_ready(o.keep_headset_ready),
+          player_leds(proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(o.player, 1, 8) - 1)]) {}
 
     const BleSessionOptions options;
     std::atomic<bool> keep_headset_ready;
@@ -96,7 +98,7 @@ struct BleSession::Impl {
     bridge::Bridge::InputHandler input_handler;
     bridge::Bridge::InputHandler imu_handler;
     bridge::Bridge* active = nullptr;  // the connected controller's bridge, under `mutex`
-    std::uint8_t player_leds = 0x01;
+    std::uint8_t player_leds;          // the player number's LEDs (set_player()), under `mutex`
     std::uint64_t this_pc = 0;  // the Bluetooth adapter's address: the host to pair with
     // The pairing request, under `mutex` (copied into each published status).
     BleSessionStatus::Pairing pairing = BleSessionStatus::Pairing::Idle;
@@ -256,7 +258,11 @@ struct BleSession::Impl {
             return End::Failed;
         }
         log("controller " + format_address(address) + " connected over Bluetooth");
-        const auto pattern = proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(options.player, 1, 8) - 1)];
+        std::uint8_t pattern = 0;
+        {
+            std::lock_guard lock(mutex);
+            pattern = player_leds;
+        }
         const auto init = transport::initialize_ble(*ble, pattern);
         log("Bluetooth start-up: " + std::to_string(init.answered) + "/" + std::to_string(init.sent) + " commands answered");
         read_host(*ble, address);
@@ -285,7 +291,9 @@ struct BleSession::Impl {
             std::lock_guard lock(mutex);
             bridge.on_input(input_handler);
             active = &bridge;
-            player_leds = pattern;
+            if (player_leds != pattern) {  // changed during the start-up
+                bridge.set_player_leds(player_leds);
+            }
         }
 
         // Headphones: the host's PCM (one 192-byte packet per ms) -> FIFO -> software volume ->
@@ -629,6 +637,14 @@ bool BleSession::power_off() {
 }
 
 void BleSession::set_keep_headset_ready(bool keep) { impl_->keep_headset_ready = keep; }
+
+void BleSession::set_player(int player) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->player_leds = proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(player, 1, 8) - 1)];
+    if (impl_->active != nullptr) {
+        impl_->active->set_player_leds(impl_->player_leds);
+    }
+}
 
 void BleSession::request_pairing(bool force) {
     {

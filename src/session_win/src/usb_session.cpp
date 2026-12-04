@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -41,6 +42,8 @@ struct UsbSession::Impl {
     InputHandler input_handler;  // set before run()
     bool identify_request = false;
     bool rumble_test_request = false;
+    std::uint8_t player_leds = proto::kPlayerLedPatterns[0];  // under `mutex`
+    bool player_request = false;
     Clock::time_point last_report{};
     Clock::time_point last_parse{};
     bool changed = false;  // something to publish (set by the report thread)
@@ -127,7 +130,7 @@ struct UsbSession::Impl {
         if (!usb->acquire_commands()) {
             return false;
         }
-        const auto init = transport::initialize_usb(*usb, proto::kPlayerLedPatterns[0]);
+        const auto init = transport::initialize_usb(*usb, leds());
         const auto info = transport::read_device_info(*usb);  // read-only: the sticks' calibration
         usb->release_commands();
         {
@@ -176,15 +179,28 @@ struct UsbSession::Impl {
         }
     }
 
-    // LEDs all on and a buzz, then off, three times; player 1's LEDs back. The rumble goes over the
+    [[nodiscard]] std::uint8_t leds() const {
+        std::lock_guard lock(mutex);
+        return player_leds;
+    }
+
+    // The player number's LEDs, when the command interface is free.
+    void apply_player() {
+        if (usb->acquire_commands()) {
+            (void)usb->command(proto::make_player_leds(proto::Transport::Usb, leds()).view(), 500);
+            usb->release_commands();
+        }
+    }
+
+    // LEDs all on and a buzz, then off, three times; the player's LEDs back. The rumble goes over the
     // shared HID interface, the LEDs only with the command interface (not while Steam holds it).
     void identify() {
-        const bool leds = usb->acquire_commands();
+        const bool commands = usb->acquire_commands();
         proto::HdRumble on;
         on.high_amp = on.low_amp = proto::scale_rumble_amplitude(0x8000);
         const proto::HdRumble off;
         for (int i = 0; i < 3; ++i) {
-            if (leds) {
+            if (commands) {
                 (void)usb->command(proto::make_player_leds(proto::Transport::Usb, 0x0F).view(), 500);
             }
             for (int t = 0; t < 15; ++t) {
@@ -192,16 +208,16 @@ struct UsbSession::Impl {
                 std::this_thread::sleep_for(10ms);
             }
             usb->rumble(off, off);
-            if (leds) {
+            if (commands) {
                 (void)usb->command(proto::make_player_leds(proto::Transport::Usb, 0x00).view(), 500);
             }
             std::this_thread::sleep_for(150ms);
         }
-        if (leds) {
-            (void)usb->command(proto::make_player_leds(proto::Transport::Usb, proto::kPlayerLedPatterns[0]).view(), 500);
+        if (commands) {
+            (void)usb->command(proto::make_player_leds(proto::Transport::Usb, leds()).view(), 500);
             usb->release_commands();
         }
-        log(leds ? "identify: LEDs blinked, three buzzes" : "identify: three buzzes (the command interface is busy: no LEDs)");
+        log(commands ? "identify: LEDs blinked, three buzzes" : "identify: three buzzes (the command interface is busy: no LEDs)");
     }
 
     // Each motor alone for 0.4 s, left first (over the shared HID interface).
@@ -262,6 +278,12 @@ bool UsbSession::test_rumble() {
     return true;
 }
 
+void UsbSession::set_player(int player) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->player_leds = proto::kPlayerLedPatterns[static_cast<std::size_t>(std::clamp(player, 1, 8) - 1)];
+    impl_->player_request = impl_->current.plugged;
+}
+
 bool UsbSession::identify() {
     std::lock_guard lock(impl_->mutex);
     if (!impl_->current.plugged) {
@@ -296,11 +318,15 @@ void UsbSession::run(const std::function<bool()>& stopping) {
         if (!d.usb) {
             continue;
         }
-        bool identify = false, rumble_test = false;
+        bool identify = false, rumble_test = false, player = false;
         {
             std::lock_guard lock(d.mutex);
             identify = std::exchange(d.identify_request, false);
             rumble_test = std::exchange(d.rumble_test_request, false);
+            player = std::exchange(d.player_request, false);
+        }
+        if (player) {
+            d.apply_player();
         }
         if (identify) {
             d.identify();

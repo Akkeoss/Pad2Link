@@ -92,6 +92,8 @@ public:
     void identify(std::uint8_t player_leds);
     // Switches the controller off (06/02; a button switches it on again), on the command thread.
     void power_off();
+    // The player LEDs (09/07, a kPlayerLedPatterns mask), on the command thread.
+    void set_player_leds(std::uint8_t leds);
     // The left motor, then the right one (the test page's button), on the command thread.
     void test_rumble();
     // Logs every host command and how it was answered.

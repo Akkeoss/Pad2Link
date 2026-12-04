@@ -496,7 +496,8 @@ ipc::Message settings_reply() {
             {"auto_update", app.settings.auto_update ? "1" : "0"},
             {"check_updates", app.settings.check_updates ? "1" : "0"},
             {"language", app.settings.language},
-            {"theme", app.settings.theme}};
+            {"theme", app.settings.theme},
+            {"player", std::to_string(app.settings.player)}};
 }
 
 fs::path local_app_data();
@@ -1133,6 +1134,20 @@ ipc::Message answer(const ipc::Message& request) {
         if (name == "language") {
             return apply_language(value) ? settings_reply() : ipc::Message{{"ok", "0"}, {"error", "language must be auto, fr or en"}};
         }
+        if (name == "player") {
+            const int player = value.size() == 1 && value[0] >= '1' && value[0] <= '8' ? value[0] - '0' : 0;
+            if (player == 0) {
+                return {{"ok", "0"}, {"error", "player must be 1 to 8"}};
+            }
+            if (app.settings.player != player) {
+                app.settings.player = player;
+                save_settings(app.settings_path, app.settings);
+                app.session->set_player(player);
+                app.usb_session->set_player(player);
+                app.log.write("player number: " + value);
+            }
+            return settings_reply();
+        }
         if (name == "theme") {
             if (!valid_theme(value)) {
                 return {{"ok", "0"}, {"error", "theme must be auto, dark or light"}};
@@ -1398,6 +1413,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     pad2link::session_win::BleSessionOptions options;  // scan until found, reconnect, fast link if bonded
     options.keep_headset_ready = app.settings.keep_headset_ready;
+    options.player = app.settings.player;
     app.session = std::make_unique<BleSession>(options);
     app.session->on_log([](const std::string& line) { app.log.write(line); });
     app.session->on_input([](const pad2link::transport::InputReport& r) { publish_input("bluetooth", r); });
@@ -1417,6 +1433,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // The controller plugged over USB: start-up (it leaves Bluetooth), battery, jack, report 0x09
     // after Steam.
     app.usb_session = std::make_unique<UsbSession>();
+    app.usb_session->set_player(app.settings.player);
     app.usb_session->on_log([](const std::string& line) { app.log.write(line); });
     app.usb_session->on_input([](const pad2link::transport::InputReport& r) { publish_input("usb", r); });
     app.usb_session->on_status([](const UsbSessionStatus& s) {

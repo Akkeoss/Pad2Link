@@ -33,6 +33,8 @@ struct Option {
     const char* details;  // or nullptr
 };
 
+constexpr const char* kPlayerValues[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
+
 struct Choice {
     const char* value;  // the daemon's value
     std::string label;
@@ -108,6 +110,14 @@ void draw_preferences_page(PageContext& c) {
                  {"dark", t.theme_dark},
                  {"light", t.theme_light}},
                 enabled);
+    ImGui::Dummy(ImVec2(0, 14 * s));
+
+    // The player number the controller's LEDs show.
+    std::vector<Choice> players;
+    for (int n = 1; n <= 8; ++n) {
+        players.push_back({kPlayerValues[n - 1], std::string(t.player_label) + std::to_string(n)});
+    }
+    draw_choice(c, "player", t.player_title, t.player_text, std::to_string(settings.player), players, enabled);
     ImGui::Dummy(ImVec2(0, 22 * s));
     static bool open[5] = {};
     const Option options[] = {

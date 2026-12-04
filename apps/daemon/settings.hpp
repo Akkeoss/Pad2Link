@@ -21,6 +21,8 @@ struct Settings {
     std::string language = "auto";
     // The window's colours: "auto" (Windows' app theme), "dark" or "light".
     std::string theme = "auto";
+    // The player number the controller's LEDs show, 1..8 (Steam sets its own when it opens it).
+    int player = 1;
     // Online updates: installed without asking (when no controller is connected), and the version
     // the user put off with "Later" (not offered again until a newer one).
     bool auto_update = false;

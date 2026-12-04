@@ -116,6 +116,9 @@ struct Strings {
     const char* theme_auto;  // followed by the theme Windows uses, in brackets
     const char* theme_dark;
     const char* theme_light;
+    const char* player_title;
+    const char* player_text;
+    const char* player_label;  // followed by the number
     const char* more;
     const char* less;
     const char* audio_title;
@@ -307,6 +310,9 @@ inline const Strings kFrench{
     "Thème de Windows",
     "Sombre",
     "Clair",
+    "Numéro de joueur",
+    "Les LED de la manette affichent ce numéro. Steam choisit le sien quand il utilise la manette.",
+    "Joueur ",
     "En savoir plus",
     "Masquer les détails",
     "Son sur la manette quand un casque y est branché",
@@ -510,6 +516,9 @@ inline const Strings kEnglish{
     "Windows theme",
     "Dark",
     "Light",
+    "Player number",
+    "The controller's LEDs show this number. Steam picks its own when it uses the controller.",
+    "Player ",
     "Learn more",
     "Hide the details",
     "Sound on the controller when a headset is plugged in",

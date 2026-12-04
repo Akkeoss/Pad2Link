@@ -58,6 +58,9 @@ public:
     void on_input(InputHandler handler);
     // The plugged controller blinks and vibrates, on run()'s thread (the LEDs only when the command
     // interface is free). False when none is plugged.
+    // The player number (1..8) the LEDs show, at once if a controller is plugged in (not while
+    // another program, Steam, holds its command interface).
+    void set_player(int player);
     bool identify();
     // The left motor, then the right one, on run()'s thread. False when none is plugged.
     bool test_rumble();

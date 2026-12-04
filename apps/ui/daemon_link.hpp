@@ -61,6 +61,7 @@ struct SettingsSnapshot {
     bool start_with_windows = false;
     std::string language;  // auto, fr or en
     std::string theme;     // auto, dark or light
+    int player = 1;        // the LEDs' player number, 1..8
     bool auto_update = false;
     bool check_updates = true;
 };

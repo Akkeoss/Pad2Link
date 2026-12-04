@@ -77,6 +77,7 @@ struct Bridge::Impl {
     bool audio_off = false;  // command thread only: we sent 18/04 00, which silences the microphone too
     std::optional<bool> usb_audio_request;  // newest wins (set_usb_audio)
     std::optional<std::uint8_t> identify_request;  // the player LEDs to come back to
+    std::optional<std::uint8_t> player_leds_request;
     bool power_off_request = false;
     bool rumble_test_request = false;
     bool usb_audio = false;                 // command thread only
@@ -408,7 +409,8 @@ struct Bridge::Impl {
         while (running) {
             wake.wait(lock, [this] {
                 return !running || !commands.empty() || headset_request.has_value() || microphone_request.has_value() ||
-                       usb_audio_request.has_value() || identify_request.has_value() || power_off_request ||
+                       usb_audio_request.has_value() || identify_request.has_value() || player_leds_request.has_value() ||
+                       power_off_request ||
                        rumble_test_request;
             });
             while (running && !commands.empty()) {
@@ -450,6 +452,16 @@ struct Bridge::Impl {
                 rumble_test_request = false;
                 lock.unlock();
                 apply_rumble_test();
+                lock.lock();
+            }
+            if (running && player_leds_request) {
+                const std::uint8_t leds = *player_leds_request;
+                player_leds_request.reset();
+                lock.unlock();
+                if (controller.connected()) {
+                    (void)controller.command(proto::make_player_leds(proto::Transport::Bluetooth, leds).view(),
+                                             kPrefetchTimeoutMs);
+                }
                 lock.lock();
             }
             if (running && power_off_request) {
@@ -640,6 +652,14 @@ void Bridge::test_rumble() {
     {
         std::lock_guard lock(impl_->mutex);
         impl_->rumble_test_request = true;
+    }
+    impl_->wake.notify_all();
+}
+
+void Bridge::set_player_leds(std::uint8_t leds) {
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->player_leds_request = leds;
     }
     impl_->wake.notify_all();
 }
