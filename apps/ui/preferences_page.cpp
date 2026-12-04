@@ -93,43 +93,59 @@ void draw_preferences_page(PageContext& c) {
     const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);
     const float indent = 42 * s + 16 * s;  // the switch and its gap
 
-    // Language: each one named in itself, "Windows language" with the one it means. Screenshots:
-    // Windows' language is the one asked for the screenshot.
-    const bool windows_french = c.screenshot ? c.french : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
-    draw_choice(c, "language", t.language_title, t.language_text, settings.language,
-                {{"auto", std::string(t.language_auto) + (windows_french ? " (Français)" : " (English)")},
-                 {"fr", "Français"},
-                 {"en", "English"}},
-                enabled);
-    ImGui::Dummy(ImVec2(0, 14 * s));
+    // The four choices, two per row when the page is wide enough (one under the other otherwise).
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const int columns = avail >= 700 * s ? 2 : 1;
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(14 * s, 0));
+    if (ImGui::BeginTable("##choices", columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX,
+                          ImVec2(std::min(avail, 920 * s), 0))) {
+        // Language: each one named in itself, "Windows language" with the one it means. Screenshots:
+        // Windows' language is the one asked for the screenshot.
+        ImGui::TableNextColumn();
+        const bool windows_french = c.screenshot ? c.french : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
+        draw_choice(c, "language", t.language_title, t.language_text, settings.language,
+                    {{"auto", std::string(t.language_auto) + (windows_french ? " (Français)" : " (English)")},
+                     {"fr", "Français"},
+                     {"en", "English"}},
+                    enabled);
+        ImGui::Dummy(ImVec2(0, 16 * s));
 
-    // Theme: "Windows theme" with the one it means (screenshots: the screenshot's).
-    const bool windows_light = c.screenshot ? palette().light : ui_host::windows_light_theme();
-    draw_choice(c, "theme", t.theme_title, t.theme_text, settings.theme.empty() ? "auto" : settings.theme,
-                {{"auto", std::string(t.theme_auto) + " (" + (windows_light ? t.theme_light : t.theme_dark) + ")"},
-                 {"dark", t.theme_dark},
-                 {"light", t.theme_light}},
-                enabled);
-    ImGui::Dummy(ImVec2(0, 14 * s));
+        // Theme: "Windows theme" with the one it means (screenshots: the screenshot's own theme,
+        // shown as Windows').
+        ImGui::TableNextColumn();
+        const bool windows_light = c.screenshot ? palette().light : ui_host::windows_light_theme();
+        const std::string theme = c.screenshot || settings.theme.empty() ? "auto" : settings.theme;
+        draw_choice(c, "theme", t.theme_title, t.theme_text, theme,
+                    {{"auto", std::string(t.theme_auto) + " (" + (windows_light ? t.theme_light : t.theme_dark) + ")"},
+                     {"dark", t.theme_dark},
+                     {"light", t.theme_light}},
+                    enabled);
+        ImGui::Dummy(ImVec2(0, 16 * s));
 
-    // The player number the controller's LEDs show.
-    std::vector<Choice> players;
-    for (int n = 1; n <= 8; ++n) {
-        players.push_back({kPlayerValues[n - 1], std::string(t.player_label) + std::to_string(n)});
+        // The player number the controller's LEDs show.
+        ImGui::TableNextColumn();
+        std::vector<Choice> players;
+        for (int n = 1; n <= 8; ++n) {
+            players.push_back({kPlayerValues[n - 1], std::string(t.player_label) + std::to_string(n)});
+        }
+        draw_choice(c, "player", t.player_title, t.player_text, std::to_string(settings.player), players, enabled);
+        ImGui::Dummy(ImVec2(0, 16 * s));
+
+        // The automatic power-off.
+        ImGui::TableNextColumn();
+        draw_choice(c, "auto_off", t.auto_off_title, t.auto_off_text, std::to_string(settings.auto_off),
+                    {{"5", std::string(t.auto_off_after) + "5 min"},
+                     {"10", std::string(t.auto_off_after) + "10 min"},
+                     {"15", std::string(t.auto_off_after) + "15 min"},
+                     {"30", std::string(t.auto_off_after) + "30 min"},
+                     {"60", std::string(t.auto_off_after) + "1 h"},
+                     {"0", t.auto_off_never}},
+                    enabled);
+        ImGui::Dummy(ImVec2(0, 16 * s));
+        ImGui::EndTable();
     }
-    draw_choice(c, "player", t.player_title, t.player_text, std::to_string(settings.player), players, enabled);
-    ImGui::Dummy(ImVec2(0, 14 * s));
-
-    // The automatic power-off.
-    draw_choice(c, "auto_off", t.auto_off_title, t.auto_off_text, std::to_string(settings.auto_off),
-                {{"5", std::string(t.auto_off_after) + "5 min"},
-                 {"10", std::string(t.auto_off_after) + "10 min"},
-                 {"15", std::string(t.auto_off_after) + "15 min"},
-                 {"30", std::string(t.auto_off_after) + "30 min"},
-                 {"60", std::string(t.auto_off_after) + "1 h"},
-                 {"0", t.auto_off_never}},
-                enabled);
-    ImGui::Dummy(ImVec2(0, 22 * s));
+    ImGui::PopStyleVar();
+    ImGui::Dummy(ImVec2(0, 6 * s));
     static bool open[5] = {};
     const Option options[] = {
         {"auto_audio_switch", t.audio_title, t.audio_text, t.audio_details},

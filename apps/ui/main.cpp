@@ -122,7 +122,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     options.class_name = L"Pad2Link.Window";
     options.title = L"Pad2Link";
     options.width = 1164;
-    options.height = 781;
+    // Screenshots of Preferences: the whole page, taller than the window opens.
+    options.height = shot && shot->page == Page::Preferences ? 875 : 781;
     options.min_width = 820;
     options.min_height = 600;
     options.zoom = 1.15f;  // text that reads well at 100 % on a large screen
