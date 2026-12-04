@@ -35,6 +35,8 @@ void open_window(const fs::path& dir);
 
 [[nodiscard]] bool usbip_installed();
 [[nodiscard]] bool usbip_embedded();
+// This setup carries Pad2Link's programs: false for the copy kept for the uninstallation.
+[[nodiscard]] bool payload_embedded();
 // Its own installer, silent but for Windows' elevation prompt, with the least Pad2Link needs; true
 // once it has closed with success (then recorded: Pad2Link installed it). Windows should restart
 // afterwards (its author asks for it after every installation).

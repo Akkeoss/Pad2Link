@@ -131,8 +131,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const st::Text& t = french ? st::kFrench : st::kEnglish;
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    const bool uninstalling = argc >= 2 && std::wstring(argv[1]) == L"--uninstall";
     const bool updating = argc >= 2 && std::wstring(argv[1]) == L"--update";
+    // The installed copy (without Pad2Link's programs) can only uninstall, however it is started.
+    const bool uninstalling =
+        (argc >= 2 && std::wstring(argv[1]) == L"--uninstall") || (!updating && !st::payload_embedded());
     LocalFree(argv);
     const fs::path dir = st::install_dir();
 

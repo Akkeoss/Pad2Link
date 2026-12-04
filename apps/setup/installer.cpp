@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <utility>
 #include <vector>
 
 #include "pad2link/version.hpp"
@@ -54,6 +55,40 @@ std::optional<std::pair<const void*, DWORD>> resource(int id) {
         return std::nullopt;
     }
     return std::pair{data, SizeofResource(nullptr, found)};
+}
+
+// Every language of an embedded file, as (id, language): EnumResourceLanguagesExW's callback.
+BOOL CALLBACK collect_languages(HMODULE, LPCWSTR, LPCWSTR name, WORD language, LONG_PTR context) {
+    reinterpret_cast<std::vector<std::pair<int, WORD>>*>(context)->emplace_back(
+        static_cast<int>(reinterpret_cast<ULONG_PTR>(name)), language);
+    return TRUE;
+}
+
+// The copy of the setup kept for the uninstallation, without the files it installs (Pad2Link's
+// programs, usbip-win2's installer: about 45 MB) but with its icon and licence. Kept whole if
+// Windows will not edit it: it then only takes more room.
+void strip_payload(const fs::path& exe) {
+    std::vector<std::pair<int, WORD>> entries;  // resource id, language
+    for (const auto& file : kPayload) {
+        if (file.id != kLicence) {
+            EnumResourceLanguagesExW(nullptr, MAKEINTRESOURCEW(10), MAKEINTRESOURCEW(file.id), collect_languages,
+                                     reinterpret_cast<LONG_PTR>(&entries), 0, 0);
+        }
+    }
+    EnumResourceLanguagesExW(nullptr, MAKEINTRESOURCEW(10), MAKEINTRESOURCEW(kUsbipInstaller), collect_languages,
+                             reinterpret_cast<LONG_PTR>(&entries), 0, 0);
+    if (entries.empty()) {
+        return;
+    }
+    HANDLE update = BeginUpdateResourceW(exe.c_str(), FALSE);
+    if (update == nullptr) {
+        return;
+    }
+    bool ok = true;
+    for (const auto& [id, language] : entries) {
+        ok = UpdateResourceW(update, MAKEINTRESOURCEW(10), MAKEINTRESOURCEW(id), language, nullptr, 0) && ok;
+    }
+    EndUpdateResourceW(update, ok ? FALSE : TRUE);  // TRUE: nothing written
 }
 
 bool write_file(const fs::path& path, const void* data, std::size_t size) {
@@ -191,6 +226,7 @@ bool extract_payload(const fs::path& dir, std::string& error) {
             error = "cannot copy the setup: " + ec.message();
             return false;
         }
+        strip_payload(copy);
     }
     return true;
 }
@@ -332,6 +368,8 @@ bool run_usbip_uninstaller(std::string& error) {
 }
 
 bool usbip_embedded() { return resource(kUsbipInstaller).has_value(); }
+
+bool payload_embedded() { return resource(kPayload[0].id).has_value(); }
 
 namespace {
 
