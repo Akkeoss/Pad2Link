@@ -13,6 +13,7 @@
 #include "pages.hpp"
 #include "pad2link/protocol/calibration.hpp"
 #include "pad2link/protocol/report.hpp"
+#include "pad2link/ui_host/window.hpp"
 #include "pad2link/version.hpp"
 #include "strings.hpp"
 
@@ -68,6 +69,7 @@ void row(ImDrawList* list, ImVec2 at, ImVec2 size, const char* name, const std::
 }  // namespace
 
 void draw_test_page(PageContext& c, const ControllerView& view) {
+    ui_host::keep_drawing();  // live inputs
     const Strings& t = c.text;
     const auto status = c.link.status();
     const auto input = c.link.input();

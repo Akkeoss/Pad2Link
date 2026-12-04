@@ -32,4 +32,9 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
 // The open window (a parent for message boxes), nullptr before run().
 HWND window();
 
+// The next frame at the screen's rate (live inputs, an animation), to call each frame it is
+// needed. Otherwise the window draws after input and four times a second, for what changes on its
+// own (the daemon's state), and sleeps in between.
+void keep_drawing();
+
 }  // namespace pad2link::ui_host

@@ -7,6 +7,7 @@
 // clang-format on
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 
 #include "imgui_impl_dx11.h"
@@ -29,6 +30,12 @@ float g_dpi = 1.0f;    // the monitor's scale
 float g_scale = 1.0f;  // with the zoom
 HWND g_window = nullptr;
 WindowOptions g_options;
+
+using Clock = std::chrono::steady_clock;
+bool g_keep_drawing = false;     // keep_drawing() during the last frame
+Clock::time_point g_last_message{};
+constexpr DWORD kIdleFrameMs = 250;                       // a quiet window: four frames a second
+constexpr auto kSettleTime = std::chrono::milliseconds(300);  // frames after input (hover, clicks)
 
 void create_target() {
     ID3D11Texture2D* back = nullptr;
@@ -151,6 +158,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 
 HWND window() { return g_window; }
 
+void keep_drawing() { g_keep_drawing = true; }
+
 int run(HINSTANCE instance, int show, const WindowOptions& options, const std::function<bool(const Frame&)>& draw) {
     g_options = options;
     ImGui_ImplWin32_EnableDpiAwareness();
@@ -218,10 +227,16 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
 
     bool running = true;
     while (running) {
+        // Nothing asked to move and no input lately: sleep until a message, or the next quiet frame.
+        if (!g_keep_drawing && Clock::now() - g_last_message > kSettleTime) {
+            MsgWaitForMultipleObjectsEx(0, nullptr, kIdleFrameMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
+        g_keep_drawing = false;
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
+            g_last_message = Clock::now();
             if (message.message == WM_QUIT) {
                 running = false;
             }

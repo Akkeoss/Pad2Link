@@ -7,6 +7,7 @@
 
 #include "audio_check.hpp"
 #include "daemon_link.hpp"
+#include "pad2link/ui_host/window.hpp"
 #include "pages.hpp"
 #include "strings.hpp"
 
@@ -42,6 +43,9 @@ void draw_audio_page(PageContext& c, AudioCheck& audio) {
     }
     audio.keep_alive();
     const auto a = audio.state();
+    if (a.playing >= 0 || a.microphone_open) {
+        ui_host::keep_drawing();  // the tone's side, the microphone's meter
+    }
     ImGui::Dummy(ImVec2(0, 10 * s));
 
     // The jack and where Windows plays.

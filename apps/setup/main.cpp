@@ -444,6 +444,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             std::chrono::steady_clock::now() - finished_at > std::chrono::milliseconds(1200)) {
             return false;  // installed and started: the setup goes away
         }
+        if (!finished) {
+            pad2link::ui_host::keep_drawing();  // the active step's turning arc
+        }
         const float logo = 56 * s;
         ui::draw_logo(list, ImVec2(origin.x + 48 * s, origin.y + 32 * s), logo);
         ImGui::SetCursorPos(ImVec2(48 * s + logo + 18 * s, 34 * s));
