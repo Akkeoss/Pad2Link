@@ -10,6 +10,30 @@ One section per version: an "FR" line then the French text, an "EN" line then th
 A section's text becomes the release notes on GitHub and is shown as is in Pad2Link's update
 dialog: plain text, "-" lists, no headings or links inside a section.
 
+## 1.1.0 (2026-12-04)
+
+FR
+
+Une version « confort », avec plusieurs réglages demandés.
+
+- Thème clair, en plus du sombre : par défaut, la fenêtre suit le thème de Windows, même quand il change.
+- Numéro de joueur au choix (1 à 8), affiché par les LED de la manette.
+- Extinction automatique de la manette en Bluetooth quand personne ne s'en sert (15 minutes par défaut, réglable), pour économiser sa batterie. Elle reste allumée pendant l'utilisation du casque ou du micro.
+- Traînée des sticks sur la page « Tester les entrées », pour voir leur course et leur dérive.
+- La recherche des mises à jour peut être désactivée.
+- Le B du dessin de la manette, redessiné, et les Préférences sur deux colonnes.
+
+EN
+
+A "comfort" release, with several requested settings.
+
+- A light theme besides the dark one: by default, the window follows Windows' theme, even when it changes.
+- A player number of your choice (1 to 8), shown by the controller's LEDs.
+- The controller switches itself off over Bluetooth when nobody uses it (after 15 minutes by default, adjustable), to save its battery. It stays on while the headset or the microphone is in use.
+- The sticks leave a trail on the "Test inputs" page, to see their reach and drift.
+- The update checks can be turned off.
+- The B on the controller drawing, redrawn, and Preferences in two columns.
+
 ## 1.0.1 (2026-12-04)
 
 FR
