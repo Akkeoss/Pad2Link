@@ -67,15 +67,22 @@ en lui envoyant du silence. Les sons partent alors immédiatement, sans début c
 Pad2Link se lance à l'ouverture de ta session Windows. La manette est alors prête dès que tu
 appuies sur un bouton. Pas besoin de droits administrateur : le réglage est propre à ton compte.
 
-## Installer les mises à jour automatiquement
+## Rechercher les mises à jour
 
-*Désactivé par défaut.*
+*Activé par défaut.*
 
 Pad2Link regarde au démarrage, puis une fois par jour, si une nouvelle version est publiée sur
-GitHub : une simple requête, sans rien envoyer sur toi. Désactivé, une notification l'annonce et
-la fenêtre propose **Mettre à jour** ou **Plus tard**. Activé, Pad2Link l'installe seul : il
-vérifie le téléchargement (SHA-256), se ferme, se met à jour et redémarre en quelques secondes,
-sans invite administrateur. La même case figure dans la fenêtre de mise à jour.
+GitHub : une simple requête, sans rien envoyer sur toi. Désactivé, il ne regarde que quand tu le
+demandes (« Rechercher une mise à jour », page « À propos »).
+
+## Installer les mises à jour automatiquement
+
+*Désactivé par défaut. Demande la recherche des mises à jour.*
+
+Désactivé, une nouvelle version trouvée est annoncée par une notification, et la fenêtre propose
+**Mettre à jour** ou **Plus tard**. Activé, Pad2Link l'installe seul : il vérifie le
+téléchargement (SHA-256), se ferme, se met à jour et redémarre en quelques secondes, sans invite
+administrateur. La même case figure dans la fenêtre de mise à jour.
 
 ## Ouvrir le dossier des journaux
 

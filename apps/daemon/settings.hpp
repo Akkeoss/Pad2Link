@@ -25,6 +25,8 @@ struct Settings {
     // the user put off with "Later" (not offered again until a newer one).
     bool auto_update = false;
     std::string dismissed_update;
+    // Look for a newer release at start-up and once a day; off, only when the user asks.
+    bool check_updates = true;
 };
 
 [[nodiscard]] bool valid_language(const std::string& language);

@@ -145,7 +145,8 @@ struct App {
     std::string update_error;
     double update_progress = 0;
     bool update_check_now = false, update_install_now = false;
-    std::atomic<bool> auto_update{false};  // the setting, for the update thread
+    std::atomic<bool> auto_update{false};   // the settings, for the update thread
+    std::atomic<bool> check_updates{true};
     std::string balloon_version;           // UI thread only: the release already announced
     std::thread update_thread;
 };
@@ -466,6 +467,13 @@ bool apply_setting(std::string_view name, bool on) {
             save_settings(app.settings_path, app.settings);
             app.log.write(on ? "automatic updates: on" : "automatic updates: off");
         }
+    } else if (name == "check_updates") {
+        if (app.settings.check_updates != on) {
+            app.settings.check_updates = on;
+            app.check_updates = on;
+            save_settings(app.settings_path, app.settings);
+            app.log.write(on ? "update checks: on" : "update checks: off (on demand only)");
+        }
     } else if (name == "start_with_windows") {
         if (autostart_enabled() != on) {
             set_autostart(on);
@@ -486,6 +494,7 @@ ipc::Message settings_reply() {
             {"keep_headset_ready", app.settings.keep_headset_ready ? "1" : "0"},
             {"start_with_windows", autostart_enabled() ? "1" : "0"},
             {"auto_update", app.settings.auto_update ? "1" : "0"},
+            {"check_updates", app.settings.check_updates ? "1" : "0"},
             {"language", app.settings.language},
             {"theme", app.settings.theme}};
 }
@@ -511,7 +520,12 @@ void update_loop() {
             if (app.stopping) {
                 break;
             }
-            check = app.update_check_now || std::chrono::steady_clock::now() >= next_check;
+            // The daily check, unless turned off (then looked at again in an hour); asked ones always.
+            const bool due = std::chrono::steady_clock::now() >= next_check;
+            check = app.update_check_now || (due && app.check_updates);
+            if (due && !check) {
+                next_check = std::chrono::steady_clock::now() + 1h;
+            }
             install = app.update_install_now;
             app.update_check_now = false;
             if (check && app.update_state != "downloading") {
@@ -1419,6 +1433,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         fs::remove_all(updates_dir(), ec);
     }
     app.auto_update = app.settings.auto_update;
+    app.check_updates = app.settings.check_updates;
     if (pad2link::kRepositoryUrl[0] != '\0') {
         app.update_thread = std::thread(update_loop);
     }

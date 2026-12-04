@@ -62,6 +62,7 @@ struct SettingsSnapshot {
     std::string language;  // auto, fr or en
     std::string theme;     // auto, dark or light
     bool auto_update = false;
+    bool check_updates = true;
 };
 
 class DaemonLink {

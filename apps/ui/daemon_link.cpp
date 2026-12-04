@@ -187,6 +187,7 @@ void DaemonLink::refresh() {
         s.language = ipc::get(*reply, "language").value_or("auto");
         s.theme = ipc::get(*reply, "theme").value_or("auto");
         s.auto_update = ipc::get(*reply, "auto_update") == "1";
+        s.check_updates = ipc::get(*reply, "check_updates").value_or("1") == "1";
     }
     std::lock_guard lock(mutex_);
     if (pending_.empty()) {  // a change waiting to be sent stays as shown
@@ -209,6 +210,8 @@ void DaemonLink::set_setting(const std::string& name, bool on) {
         settings_.start_with_windows = on;
     } else if (name == "auto_update") {
         settings_.auto_update = on;
+    } else if (name == "check_updates") {
+        settings_.check_updates = on;
     }
     pending_.push_back({{"command", "set"}, {"name", name}, {"value", on ? "1" : "0"}});
 }

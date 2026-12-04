@@ -80,7 +80,7 @@ int cmd_daemon(int argc, char** argv) {
         std::fprintf(stderr, "Usage: pad2link-cli daemon status\n"
                              "       pad2link-cli daemon diagnostic\n"
                              "       pad2link-cli daemon settings\n"
-                             "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows|auto_update 0|1\n"
+                             "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows|auto_update|check_updates 0|1\n"
                              "       pad2link-cli daemon set language auto|fr|en\n"
                              "       pad2link-cli daemon set theme auto|dark|light\n"
                              "       pad2link-cli daemon identify|power_off|rumble_test\n"

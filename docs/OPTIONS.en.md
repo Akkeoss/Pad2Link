@@ -66,12 +66,18 @@ awake by sending it silence. Sounds then play at once, in full.
 Pad2Link starts when you sign in to Windows, so the controller is ready as soon as you press a
 button. No administrator rights are needed: the setting belongs to your account.
 
-## Install updates automatically
+## Look for updates
 
-*Off by default.*
+*On by default.*
 
 When it starts, then once a day, Pad2Link looks for a new release on GitHub: a plain request,
-sending nothing about you. Off, a notification says so and the window offers **Update** or
+sending nothing about you. Off, it only looks when you ask ("Check for updates", About page).
+
+## Install updates automatically
+
+*Off by default. Needs the update checks.*
+
+Off, a new version found is announced by a notification, and the window offers **Update** or
 **Later**. On, Pad2Link installs it by itself: it checks the download (SHA-256), closes, updates
 and starts again within seconds, without an administrator prompt. The update dialog has the same
 box.

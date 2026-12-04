@@ -126,6 +126,8 @@ struct Strings {
     const char* ready_details;
     const char* autostart_title;
     const char* autostart_text;
+    const char* check_updates_title;
+    const char* check_updates_text;
     const char* auto_update_title;
     const char* auto_update_text;
     const char* logs_title;
@@ -326,9 +328,12 @@ inline const Strings kFrench{
     "Démarrer avec Windows",
     "Pad2Link se lance à l'ouverture de ta session : la manette est prête dès que tu appuies sur un bouton. Pas "
     "besoin de droits administrateur, le réglage est propre à ton compte.",
+    "Rechercher les mises à jour",
+    "Au démarrage puis une fois par jour, Pad2Link demande à GitHub la dernière version, sans rien envoyer sur toi. "
+    "Désactivé, il ne regarde que quand tu le demandes, dans « À propos ».",
     "Installer les mises à jour automatiquement",
-    "Pad2Link regarde une fois par jour les nouvelles versions sur GitHub, sans rien envoyer sur toi. Activé, il "
-    "les installe seul et redémarre en quelques secondes ; désactivé, il te les propose.",
+    "Quand une nouvelle version est trouvée, Pad2Link l'installe seul et redémarre en quelques secondes ; "
+    "désactivé, il te la propose.",
     "Journaux",
     "Pad2Link y note ce qu'il fait : connexions, batterie faible, bascules audio, erreurs. Utile pour signaler un "
     "problème. Rien n'est envoyé.",
@@ -527,9 +532,12 @@ inline const Strings kEnglish{
     "Start with Windows",
     "Pad2Link starts when you sign in, so the controller is ready as soon as you press a button. No "
     "administrator rights needed: the setting belongs to your account.",
+    "Look for updates",
+    "When it starts, then once a day, Pad2Link asks GitHub for the latest version, sending nothing about you. Off, it "
+    "only looks when you ask, in About.",
     "Install updates automatically",
-    "Once a day, Pad2Link looks for new releases on GitHub, sending nothing about you. On, it installs them by "
-    "itself and starts again within seconds; off, it offers them to you.",
+    "When a new version is found, Pad2Link installs it by itself and starts again within seconds; off, it offers it "
+    "to you.",
     "Logs",
     "Pad2Link records what it does there: connections, low battery, audio switches, errors. Useful when reporting "
     "a problem. Nothing is sent anywhere.",

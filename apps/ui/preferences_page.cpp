@@ -109,20 +109,23 @@ void draw_preferences_page(PageContext& c) {
                  {"light", t.theme_light}},
                 enabled);
     ImGui::Dummy(ImVec2(0, 22 * s));
-    static bool open[4] = {};
+    static bool open[5] = {};
     const Option options[] = {
         {"auto_audio_switch", t.audio_title, t.audio_text, t.audio_details},
         {"keep_headset_ready", t.ready_title, t.ready_text, t.ready_details},
         {"start_with_windows", t.autostart_title, t.autostart_text, nullptr},
+        {"check_updates", t.check_updates_title, t.check_updates_text, nullptr},
         {"auto_update", t.auto_update_title, t.auto_update_text, nullptr},
     };
     const bool values[] = {settings.auto_audio_switch, settings.keep_headset_ready, settings.start_with_windows,
-                           settings.auto_update};
-    for (int i = 0; i < 4; ++i) {
+                           settings.check_updates, settings.auto_update};
+    for (int i = 0; i < 5; ++i) {
         const auto& option = options[i];
+        // Installing on its own needs the checks.
+        const bool option_enabled = enabled && !(std::string(option.key) == "auto_update" && !settings.check_updates);
         ImGui::PushID(option.key);
         const float row = ImGui::GetCursorPosY();
-        if (toggle("##switch", values[i], enabled, s)) {
+        if (toggle("##switch", values[i], option_enabled, s)) {
             c.link.set_setting(option.key, !values[i]);
         }
         ImGui::SameLine(0, 16 * s);
