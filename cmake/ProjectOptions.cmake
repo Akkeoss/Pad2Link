@@ -13,6 +13,16 @@ if(MSVC)
     # Static CRT: single-file executables, matches the x64-windows-static vcpkg triplet.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+    # The release presets (RelWithDebInfo) link incrementally by default, which pads the executables
+    # and keeps unused code: a full link that drops it, the debug information kept. MSVC's linker
+    # only (the releases): lld-link with /OPT:REF drops the static CRT's sscanf, which NanoSVG calls.
+    foreach(kind EXE SHARED MODULE)
+        string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO" CMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO
+               "${CMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO}")
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+            string(APPEND CMAKE_${kind}_LINKER_FLAGS_RELWITHDEBINFO " /OPT:REF /OPT:ICF")
+        endif()
+    endforeach()
 endif()
 
 function(pad2link_set_warnings target)
