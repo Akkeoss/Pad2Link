@@ -37,7 +37,7 @@ casque de la manette, et sur son micro si le casque en a un. Quand tu le débran
 
 ## Garder la sortie casque prête (son instantané)
 
-*Activée pendant les essais ; la valeur par défaut sera fixée après la mesure de consommation.*
+*Activée par défaut.*
 
 Quand rien ne joue, la sortie casque de la manette se met en veille. Quand un son repart, la
 manette met environ une demi-seconde à rouvrir la prise jack, et le début du son est perdu. On
@@ -48,6 +48,8 @@ en lui envoyant du silence. Les sons partent alors immédiatement, sans début c
 
 - Contrepartie : la radio de la manette reste occupée tant que le casque est branché, ce qui
   consomme un peu plus de batterie. Sans casque, l'option ne fait rien.
+- En Bluetooth, les rapports de la manette arrivent alors souvent par paires : la gigue affichée
+  passe d'environ 3 ms à 7 ms (page Diagnostic), sans effet sensible en jeu.
 - À désactiver pour économiser la batterie si les débuts de sons coupés ne te gênent pas.
 
 ## Démarrer avec Windows

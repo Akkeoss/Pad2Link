@@ -36,7 +36,7 @@ Turn it off if you prefer to choose the output yourself in Windows' sound settin
 
 ## Keep the headset output ready (instant sound)
 
-*On while it is being tried; the default will be set after measuring the battery use.*
+*On by default.*
 
 When nothing plays, the controller's headphone output goes to sleep. When a sound starts again,
 the controller takes about half a second to reopen its jack, and the start of the sound is lost.
@@ -47,6 +47,8 @@ awake by sending it silence. Sounds then play at once, in full.
 
 - The cost: the controller's radio stays busy while the headset is plugged in, which uses a
   little more battery. Without a headset, the option does nothing.
+- Over Bluetooth, the controller's reports then often arrive in pairs: the jitter shown goes from
+  about 3 ms to 7 ms (Diagnostics page), with no noticeable effect in games.
 - Turn it off to save battery if clipped sound starts do not bother you.
 
 ## Start with Windows
