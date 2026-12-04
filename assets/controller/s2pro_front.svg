@@ -27,7 +27,7 @@
   <circle id="btn_a" cx="124.47" cy="31.97" r="5.48" fill="#0D131B" stroke="#E2E6EA" stroke-width="0.42" stroke-linejoin="round"/>
   <path id="btn_a.glyph" d="M123.15 33.62 L124.47 30.32 L125.79 33.62 M123.64 32.36 L125.29 32.36" fill="none" stroke="#E2E6EA" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"/>
   <circle id="btn_b" cx="112.55" cy="42.25" r="5.48" fill="#0D131B" stroke="#E2E6EA" stroke-width="0.42" stroke-linejoin="round"/>
-  <path id="btn_b.glyph" d="M111.53 43.9 L111.53 40.6 L112.62 40.6 A0.79 0.79 0 0 1 112.62 42.19 L111.53 42.19 M112.62 42.19 A0.86 0.86 0 0 1 112.62 43.9 L111.53 43.9" fill="none" stroke="#E2E6EA" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="btn_b.glyph" d="M111.5 43.9 L111.5 40.6 L112.49 40.6 A0.76 0.76 0 0 1 112.49 42.12 L111.5 42.12 M112.49 42.12 L112.62 42.12 A0.89 0.89 0 0 1 112.62 43.9 L111.5 43.9" fill="none" stroke="#E2E6EA" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"/>
   <circle id="btn_y" cx="100.64" cy="31.97" r="5.48" fill="#0D131B" stroke="#E2E6EA" stroke-width="0.42" stroke-linejoin="round"/>
   <path id="btn_y.glyph" d="M99.35 30.32 L100.64 31.97 L101.93 30.32 M100.64 31.97 L100.64 33.62" fill="none" stroke="#E2E6EA" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"/>
   <circle id="btn_minus" cx="56.39" cy="20.57" r="3.11" fill="#0D131B" stroke="#E2E6EA" stroke-width="0.3" stroke-linejoin="round"/>
