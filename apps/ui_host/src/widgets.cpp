@@ -5,9 +5,9 @@
 namespace pad2link::ui {
 
 bool button(const char* label, bool enabled, ImVec2 size) {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(kLit));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(palette().track));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(palette().hover));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(palette().lit));
     ImGui::BeginDisabled(!enabled);
     const bool clicked = ImGui::Button(label, size);
     ImGui::EndDisabled();
@@ -16,11 +16,11 @@ bool button(const char* label, bool enabled, ImVec2 size) {
 }
 
 bool accent_button(const char* label, ImVec2 size, bool enabled) {
-    const ImVec4 lit = ImGui::ColorConvertU32ToFloat4(kLit);
+    const ImVec4 lit = ImGui::ColorConvertU32ToFloat4(palette().lit);
     ImGui::PushStyleColor(ImGuiCol_Button, lit);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lit.x * 1.12f, lit.y * 1.12f, lit.z * 1.08f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(lit.x * 0.88f, lit.y * 0.88f, lit.z * 0.88f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kTextLit));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(palette().on_lit));
     ImGui::BeginDisabled(!enabled);
     const bool clicked = ImGui::Button(label, size);
     ImGui::EndDisabled();
@@ -42,9 +42,9 @@ bool toggle(const char* id, bool on, bool enabled, float scale) {
         return (colour & 0x00FFFFFF) | (static_cast<ImU32>(((colour >> 24) & 0xFF) * alpha) << 24);
     };
     const float r = size.y / 2;
-    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), faded(on ? kLit : kTrack), r);
+    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), faded(on ? palette().lit : palette().track), r);
     const float knob_x = on ? at.x + size.x - r : at.x + r;
-    list->AddCircleFilled(ImVec2(knob_x, at.y + r), r - 3 * scale, faded(kTextLit));
+    list->AddCircleFilled(ImVec2(knob_x, at.y + r), r - 3 * scale, faded(palette().on_lit));
     return clicked;
 }
 
@@ -66,21 +66,21 @@ bool check_box(const char* label, bool* value) {
     const ImVec2 max(min.x + box, min.y + box);
     const float r = box * 0.2f;
     if (*value) {
-        list->AddRectFilled(min, max, kLit, r);
+        list->AddRectFilled(min, max, palette().lit, r);
         const float k = box / 18.0f;  // the tick on an 18-unit box
         const ImVec2 points[] = {ImVec2(min.x + 4.5f * k, min.y + 9.5f * k), ImVec2(min.x + 7.8f * k, min.y + 12.8f * k),
                                  ImVec2(min.x + 13.8f * k, min.y + 5.8f * k)};
-        list->AddPolyline(points, 3, kTextLit, ImDrawFlags_None, 2.0f * k);
+        list->AddPolyline(points, 3, palette().on_lit, ImDrawFlags_None, 2.0f * k);
     } else {
-        list->AddRectFilled(min, max, hovered ? kHover : kTrack, r);
-        list->AddRect(min, max, kLine, r, 0, 1.0f);
+        list->AddRectFilled(min, max, hovered ? palette().hover : palette().track, r);
+        list->AddRect(min, max, palette().line, r, 0, 1.0f);
     }
-    list->AddText(ImVec2(max.x + gap, at.y + (height - text.y) / 2), kText, label);
+    list->AddText(ImVec2(max.x + gap, at.y + (height - text.y) / 2), palette().text, label);
     return clicked;
 }
 
 void help_text(const char* text) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kTextDim));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(palette().text_dim));
     ImGui::TextWrapped("%s", text);
     ImGui::PopStyleColor();
 }

@@ -45,7 +45,7 @@ void pictogram(ImDrawList* list, ImVec2 at, float size, ImU32 colour) {
 }
 
 void link(const char* label, const std::string& url) {
-    ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(kLit));
+    ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(palette().lit));
     if (ImGui::TextLink(label)) {
         const std::wstring wide(url.begin(), url.end());  // ASCII
         ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -94,33 +94,33 @@ void draw_about_page(PageContext& c) {
     // Pictogram, name, version.
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const float icon = 52 * s;
-    pictogram(list, at, icon, kText);
+    pictogram(list, at, icon, palette().text);
     ImGui::SetCursorScreenPos(ImVec2(at.x + icon + 18 * s, at.y + 2 * s));
     ImGui::BeginGroup();
     page_title(c, "Pad2Link");
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "Version %s", kVersion);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "Version %s", kVersion);
     ImGui::EndGroup();
     // Online updates: what the daemon knows, and a check on request.
     if (kRepositoryUrl[0] != '\0') {
         const auto status = c.link.status();
         ImGui::SetCursorScreenPos(ImVec2(at.x + icon + 18 * s, ImGui::GetCursorScreenPos().y + 2 * s));
-        ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(kLit));
+        ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(palette().lit));
         if (status.update == "available" || status.update == "failed") {
             const std::string version = !status.update_version.empty() && status.update_version[0] == 'v'
                                             ? status.update_version.substr(1)
                                             : status.update_version;
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kText), "%s%s%s.", t.update_title, version.c_str(),
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text), "%s%s%s.", t.update_title, version.c_str(),
                                t.update_title_end);
             ImGui::SameLine(0, 12 * s);
             if (ImGui::TextLink(t.update_now)) {
                 c.link.send("update_install");
             }
         } else if (status.update == "downloading" || status.update == "ready") {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s%d %%", t.update_downloading, status.update_progress);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s%d %%", t.update_downloading, status.update_progress);
         } else if (status.update == "checking") {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.checking_updates);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", t.checking_updates);
         } else {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.up_to_date);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", t.up_to_date);
             ImGui::SameLine(0, 12 * s);
             if (ImGui::TextLink(t.check_updates)) {
                 c.link.send("update_check");
@@ -157,7 +157,7 @@ void draw_about_page(PageContext& c) {
     if (std::chrono::steady_clock::now() - copied_at < std::chrono::seconds(2)) {
         ImGui::SameLine(0, 14 * s);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.copied);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s", t.copied);
     }
     help_text(t.copy_report_text);
     ImGui::Dummy(ImVec2(0, 22 * s));

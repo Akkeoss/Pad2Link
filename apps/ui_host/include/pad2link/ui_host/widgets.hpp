@@ -23,6 +23,6 @@ bool check_box(const char* label, bool* value);
 void help_text(const char* text);
 
 // Pad2Link's logo: the D-pad and four buttons on the sunflower tile, `size` wide at `at`.
-void draw_logo(ImDrawList* list, ImVec2 at, float size, ImU32 background = kPage);
+void draw_logo(ImDrawList* list, ImVec2 at, float size, ImU32 background = palette().page);
 
 }  // namespace pad2link::ui

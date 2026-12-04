@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "daemon_link.hpp"
+#include "pad2link/ui_host/window.hpp"
 #include "pages.hpp"
 #include "strings.hpp"
 
@@ -31,6 +33,45 @@ struct Option {
     const char* details;  // or nullptr
 };
 
+struct Choice {
+    const char* value;  // the daemon's value
+    std::string label;
+};
+
+// A setting with a few values (the language, the theme): its title, its sentence and a list.
+void draw_choice(PageContext& c, const char* key, const char* title, const char* text, const std::string& value,
+                 const std::vector<Choice>& choices, bool enabled) {
+    const float s = c.scale;
+    ImGui::TextUnformatted(title);
+    help_text(text);
+    ImGui::Dummy(ImVec2(0, 2 * s));
+    const char* current = choices.front().label.c_str();
+    for (const auto& choice : choices) {
+        if (value == choice.value) {
+            current = choice.label.c_str();
+        }
+    }
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(palette().track));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::ColorConvertU32ToFloat4(palette().hover));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(palette().panel));
+    ImGui::PushStyleColor(ImGuiCol_Header, ImGui::ColorConvertU32ToFloat4(palette().lit));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::ColorConvertU32ToFloat4(palette().hover));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(palette().track));  // the combo's arrow
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(palette().hover));
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SetNextItemWidth(300 * s);
+    if (ImGui::BeginCombo((std::string("##") + key).c_str(), current)) {
+        for (const auto& choice : choices) {
+            if (ImGui::Selectable(choice.label.c_str(), value == choice.value)) {
+                c.link.set_setting(key, std::string(choice.value));
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(7);
+}
+
 }  // namespace
 
 void draw_preferences_page(PageContext& c) {
@@ -50,42 +91,23 @@ void draw_preferences_page(PageContext& c) {
     const float wrap = std::min(ImGui::GetContentRegionAvail().x, 760 * s);
     const float indent = 42 * s + 16 * s;  // the switch and its gap
 
-    // Language: each one named in itself, "Windows language" with the one it means.
-    ImGui::TextUnformatted(t.language_title);
-    help_text(t.language_text);
-    ImGui::Dummy(ImVec2(0, 2 * s));
-    // Screenshots: Windows' language is the one asked for the screenshot.
+    // Language: each one named in itself, "Windows language" with the one it means. Screenshots:
+    // Windows' language is the one asked for the screenshot.
     const bool windows_french = c.screenshot ? c.french : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
-    const std::string automatic = std::string(t.language_auto) + (windows_french ? " (Français)" : " (English)");
-    const struct {
-        const char* value;
-        const char* label;
-    } languages[] = {{"auto", automatic.c_str()}, {"fr", "Français"}, {"en", "English"}};
-    const char* current = automatic.c_str();
-    for (const auto& l : languages) {
-        if (settings.language == l.value) {
-            current = l.label;
-        }
-    }
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(kTrack));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(kPanel));
-    ImGui::PushStyleColor(ImGuiCol_Header, ImGui::ColorConvertU32ToFloat4(kLit));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(kTrack));  // the combo's arrow
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-    ImGui::BeginDisabled(!enabled);
-    ImGui::SetNextItemWidth(300 * s);
-    if (ImGui::BeginCombo("##language", current)) {
-        for (const auto& l : languages) {
-            if (ImGui::Selectable(l.label, settings.language == l.value)) {
-                c.link.set_setting("language", std::string(l.value));
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::EndDisabled();
-    ImGui::PopStyleColor(7);
+    draw_choice(c, "language", t.language_title, t.language_text, settings.language,
+                {{"auto", std::string(t.language_auto) + (windows_french ? " (Français)" : " (English)")},
+                 {"fr", "Français"},
+                 {"en", "English"}},
+                enabled);
+    ImGui::Dummy(ImVec2(0, 14 * s));
+
+    // Theme: "Windows theme" with the one it means (screenshots: the screenshot's).
+    const bool windows_light = c.screenshot ? palette().light : ui_host::windows_light_theme();
+    draw_choice(c, "theme", t.theme_title, t.theme_text, settings.theme.empty() ? "auto" : settings.theme,
+                {{"auto", std::string(t.theme_auto) + " (" + (windows_light ? t.theme_light : t.theme_dark) + ")"},
+                 {"dark", t.theme_dark},
+                 {"light", t.theme_light}},
+                enabled);
     ImGui::Dummy(ImVec2(0, 22 * s));
     static bool open[4] = {};
     const Option options[] = {
@@ -111,7 +133,7 @@ void draw_preferences_page(PageContext& c) {
         help_text(option.text);
         if (option.details != nullptr) {
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-            ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(kLit));
+            ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(palette().lit));
             if (ImGui::TextLink(open[i] ? t.less : t.more)) {
                 open[i] = !open[i];
             }

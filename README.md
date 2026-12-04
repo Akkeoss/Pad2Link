@@ -83,8 +83,8 @@ jeux SDL et Steam la voient telle qu'elle est, avec ses boutons GL, GR et C.
   <tr>
     <td><b>Diagnostic</b> : liaison, latence, manette virtuelle ; à copier pour signaler un
     problème.</td>
-    <td><b>Préférences</b> : langue, bascule audio, démarrage avec Windows, mises à jour
-    automatiques. Expliquées dans <a href="docs/OPTIONS.md">docs/OPTIONS.md</a>.</td>
+    <td><b>Préférences</b> : langue, thème clair ou sombre, bascule audio, démarrage avec Windows,
+    mises à jour automatiques. Expliquées dans <a href="docs/OPTIONS.md">docs/OPTIONS.md</a>.</td>
   </tr>
 </table>
 

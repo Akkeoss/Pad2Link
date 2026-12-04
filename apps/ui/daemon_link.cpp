@@ -185,6 +185,7 @@ void DaemonLink::refresh() {
         s.keep_headset_ready = ipc::get(*reply, "keep_headset_ready") == "1";
         s.start_with_windows = ipc::get(*reply, "start_with_windows") == "1";
         s.language = ipc::get(*reply, "language").value_or("auto");
+        s.theme = ipc::get(*reply, "theme").value_or("auto");
         s.auto_update = ipc::get(*reply, "auto_update") == "1";
     }
     std::lock_guard lock(mutex_);
@@ -216,6 +217,8 @@ void DaemonLink::set_setting(const std::string& name, const std::string& value) 
     std::lock_guard lock(mutex_);
     if (name == "language") {
         settings_.language = value;
+    } else if (name == "theme") {
+        settings_.theme = value;
     }
     pending_.push_back({{"command", "set"}, {"name", name}, {"value", value}});
 }

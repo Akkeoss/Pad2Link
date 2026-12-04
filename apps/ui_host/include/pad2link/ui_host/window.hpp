@@ -32,6 +32,15 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
 // The open window (a parent for message boxes), nullptr before run().
 HWND window();
 
+enum class Theme { Auto, Dark, Light };
+
+// The colours (ui::palette(), ImGui's style, the title bar): Windows' app theme, followed when it
+// changes, or dark, or light. Dark until set; may be called every frame.
+void set_theme(Theme theme);
+
+// Windows' app theme is light (Settings > Personalization > Colors).
+[[nodiscard]] bool windows_light_theme();
+
 // The next frame at the screen's rate (live inputs, an animation), to call each frame it is
 // needed. Otherwise the window draws after input and four times a second, for what changes on its
 // own (the daemon's state), and sleeps in between.

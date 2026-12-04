@@ -111,6 +111,11 @@ struct Strings {
     const char* language_title;
     const char* language_text;
     const char* language_auto;  // followed by the language Windows uses, in brackets
+    const char* theme_title;
+    const char* theme_text;
+    const char* theme_auto;  // followed by the theme Windows uses, in brackets
+    const char* theme_dark;
+    const char* theme_light;
     const char* more;
     const char* less;
     const char* audio_title;
@@ -295,6 +300,11 @@ inline const Strings kFrench{
     "Langue",
     "La fenêtre et le menu de l'icône suivent ce choix.",
     "Langue de Windows",
+    "Thème",
+    "Les couleurs de la fenêtre. Le thème de Windows est suivi même quand il change.",
+    "Thème de Windows",
+    "Sombre",
+    "Clair",
     "En savoir plus",
     "Masquer les détails",
     "Son sur la manette quand un casque y est branché",
@@ -490,6 +500,11 @@ inline const Strings kEnglish{
     "Language",
     "The window and the icon's menu follow this choice.",
     "Windows language",
+    "Theme",
+    "The window's colours. Windows' theme is followed even when it changes.",
+    "Windows theme",
+    "Dark",
+    "Light",
     "Learn more",
     "Hide the details",
     "Sound on the controller when a headset is plugged in",

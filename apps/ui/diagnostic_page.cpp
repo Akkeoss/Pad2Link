@@ -103,7 +103,7 @@ void draw_diagnostic_page(PageContext& c) {
         for (const auto& [label, value] : rows) {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", label.c_str());
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", label.c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::TextWrapped("%s", value.c_str());
         }

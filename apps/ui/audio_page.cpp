@@ -20,11 +20,11 @@ void meter(float level, float scale) {
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const ImVec2 size(300 * scale, 10 * scale);
     ImDrawList* list = ImGui::GetWindowDrawList();
-    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), kTrack, 5 * scale);
+    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), palette().track, 5 * scale);
     const float db = level > 0 ? 20.0f * std::log10(level) : -60.0f;
     const float fill = std::clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
     if (fill > 0) {
-        list->AddRectFilled(at, ImVec2(at.x + std::max(size.y, size.x * fill), at.y + size.y), kLit, 5 * scale);
+        list->AddRectFilled(at, ImVec2(at.x + std::max(size.y, size.x * fill), at.y + size.y), palette().lit, 5 * scale);
     }
     ImGui::Dummy(size);
 }
@@ -55,7 +55,7 @@ void draw_audio_page(PageContext& c, AudioCheck& audio) {
         const auto row = [&](const char* label, const char* value) {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", label);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", label);
             ImGui::TableSetColumnIndex(1);
             ImGui::TextUnformatted(value);
         };
@@ -80,20 +80,20 @@ void draw_audio_page(PageContext& c, AudioCheck& audio) {
     if (a.playing >= 0) {
         ImGui::SameLine(0, 14 * s);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s",
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s",
                            a.playing == 1 ? t.tone_left : a.playing == 2 ? t.tone_right : "…");
     }
     help_text(!plugged ? t.plug_headset : !a.headphones ? t.no_endpoint : t.test_sound_text);
     if (a.volume) {
         ImGui::Dummy(ImVec2(0, 6 * s));
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.volume);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", t.volume);
         ImGui::SameLine(0, 14 * s);
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(kTrack));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::ColorConvertU32ToFloat4(kHover));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImGui::ColorConvertU32ToFloat4(kHover));
-        ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImGui::ColorConvertU32ToFloat4(kLit));
-        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImGui::ColorConvertU32ToFloat4(kLit));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(palette().track));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::ColorConvertU32ToFloat4(palette().hover));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImGui::ColorConvertU32ToFloat4(palette().hover));
+        ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImGui::ColorConvertU32ToFloat4(palette().lit));
+        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImGui::ColorConvertU32ToFloat4(palette().lit));
         float percent = std::round(*a.volume * 100.0f);
         ImGui::SetNextItemWidth(240 * s);
         if (ImGui::SliderFloat("##volume", &percent, 0.0f, 100.0f, "%.0f %%")) {

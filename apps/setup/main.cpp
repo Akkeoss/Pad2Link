@@ -75,13 +75,13 @@ void step_icon(ImDrawList* list, ImVec2 centre, float r, StepState state) {
             const ImVec2 points[] = {ImVec2(centre.x - r * 0.7f, centre.y + r * 0.05f),
                                      ImVec2(centre.x - r * 0.2f, centre.y + r * 0.55f),
                                      ImVec2(centre.x + r * 0.75f, centre.y - r * 0.5f)};
-            list->AddPolyline(points, 3, ui::kGood, ImDrawFlags_None, r * 0.26f);
+            list->AddPolyline(points, 3, ui::palette().good, ImDrawFlags_None, r * 0.26f);
             break;
         }
         case StepState::Active: {
             const float start = static_cast<float>(ImGui::GetTime()) * 5.0f;
             list->PathArcTo(centre, r * 0.8f, start, start + 4.7f, 24);
-            list->PathStroke(ui::kLit, ImDrawFlags_None, r * 0.24f);
+            list->PathStroke(ui::palette().lit, ImDrawFlags_None, r * 0.24f);
             break;
         }
         case StepState::Failed:
@@ -92,7 +92,7 @@ void step_icon(ImDrawList* list, ImVec2 centre, float r, StepState state) {
             break;
         case StepState::Pending:
         case StepState::Skipped:
-            list->AddCircle(centre, r * 0.7f, ui::kLine, 0, r * 0.16f);
+            list->AddCircle(centre, r * 0.7f, ui::palette().line, 0, r * 0.16f);
             break;
     }
 }
@@ -113,20 +113,27 @@ float footer_top(float s) { return ImGui::GetWindowHeight() - 52 * s; }
 void footer_line(float s) {
     const ImVec2 origin = ImGui::GetWindowPos();
     const float y = origin.y + footer_top(s);
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(origin.x, y), ImVec2(origin.x + ImGui::GetWindowWidth(), y), ui::kHover,
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(origin.x, y), ImVec2(origin.x + ImGui::GetWindowWidth(), y), ui::palette().hover,
                                         1.0f);
 }
 
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
-    // PAD2LINK_SCREENSHOT=[setup][:fr|:en] (tools/screenshots/capture.ps1): the welcome screen as on
-    // a PC without Pad2Link nor usbip-win2, in that language.
+    // PAD2LINK_SCREENSHOT=[setup][:fr|:en[:dark|:light]] (tools/screenshots/capture.ps1): the welcome
+    // screen as on a PC without Pad2Link nor usbip-win2, in that language and theme.
     char shot_value[32] = {};
     const bool shot = GetEnvironmentVariableA("PAD2LINK_SCREENSHOT", shot_value, sizeof(shot_value)) > 0;
     const std::string shot_text = shot_value;
     const auto colon = shot_text.find(':');
-    const std::string shot_language = colon == std::string::npos ? "" : shot_text.substr(colon + 1);
+    const std::string shot_rest = colon == std::string::npos ? "" : shot_text.substr(colon + 1);
+    const auto second = shot_rest.find(':');
+    const std::string shot_language = shot_rest.substr(0, second);
+    const std::string shot_theme = second == std::string::npos ? "" : shot_rest.substr(second + 1);
+    // Windows' app theme, or the screenshot's.
+    pad2link::ui_host::set_theme(shot_theme == "dark"    ? pad2link::ui_host::Theme::Dark
+                                 : shot_theme == "light" ? pad2link::ui_host::Theme::Light
+                                                         : pad2link::ui_host::Theme::Auto);
     const bool french = shot_language.empty() ? PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH : shot_language == "fr";
     const st::Text& t = french ? st::kFrench : st::kEnglish;
     int argc = 0;
@@ -330,10 +337,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             ui::draw_logo(list, ImVec2(origin.x + (width - logo) / 2, origin.y + top), logo);
             ImGui::SetCursorPosY(top + logo + 14 * s);
             ImGui::PushFont(frame.title, 32.0f);
-            centred_text("Pad2Link", ui::kTextLit);
+            centred_text("Pad2Link", ui::palette().text_lit);
             ImGui::PopFont();
             ImGui::PushFont(nullptr, 16.0f);
-            centred_text(t.tagline, ui::kTextDim);
+            centred_text(t.tagline, ui::palette().text_dim);
             ImGui::PopFont();
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 18 * s);
             const ImVec2 button(300 * s, 48 * s);
@@ -371,12 +378,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             }
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 14 * s);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextDim), "%s", right);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::palette().text_dim), "%s", right);
             ImGui::PopFont();
             // The licence, over the window.
             ImGui::SetNextWindowSize(ImVec2(width - 60 * s, ImGui::GetWindowHeight() - 60 * s));
             ImGui::SetNextWindowPos(ImVec2(origin.x + 30 * s, origin.y + 30 * s));
-            ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(ui::kPanel));
+            ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(ui::palette().panel));
             if (ImGui::BeginPopupModal("##licence", nullptr, ImGuiWindowFlags_NoDecoration)) {
                 ImGui::BeginChild("##text", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - 6 * s));
                 ImGui::PushFont(nullptr, 14.0f);
@@ -397,7 +404,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             ui::draw_logo(list, ImVec2(origin.x + 48 * s, origin.y + 36 * s), logo);
             ImGui::SetCursorPos(ImVec2(48 * s + logo + 18 * s, 48 * s));
             ImGui::PushFont(frame.title, 26.0f);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s", t.uninstall_question);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::palette().text_lit), "%s", t.uninstall_question);
             ImGui::PopFont();
             ImGui::SetCursorPos(ImVec2(48 * s, 36 * s + logo + 24 * s));
             ImGui::PushTextWrapPos(width - 48 * s);
@@ -454,7 +461,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         ImGui::SetCursorPos(ImVec2(48 * s + logo + 18 * s, 34 * s));
         ImGui::BeginGroup();
         ImGui::PushFont(frame.title, 24.0f);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s",
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::palette().text_lit), "%s",
                            uninstalling ? t.uninstalling : updating ? t.updating : t.installing);
         ImGui::PopFont();
         ImGui::PushFont(nullptr, 15.5f);
@@ -472,12 +479,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         const float fraction = steps.empty() ? 0 : done / static_cast<float>(steps.size());
         const ImVec2 bar_at(origin.x + 48 * s, origin.y + 32 * s + logo + 26 * s);
         const float bar_width = width - 96 * s;
-        list->AddRectFilled(bar_at, ImVec2(bar_at.x + bar_width, bar_at.y + 8 * s), ui::kTrack, 4 * s);
-        list->AddRectFilled(bar_at, ImVec2(bar_at.x + bar_width * fraction, bar_at.y + 8 * s), ui::kLit, 4 * s);
+        list->AddRectFilled(bar_at, ImVec2(bar_at.x + bar_width, bar_at.y + 8 * s), ui::palette().track, 4 * s);
+        list->AddRectFilled(bar_at, ImVec2(bar_at.x + bar_width * fraction, bar_at.y + 8 * s), ui::palette().lit, 4 * s);
         char percent[16];
         std::snprintf(percent, sizeof(percent), "%d %%", static_cast<int>(std::lround(fraction * 100)));
         ImGui::PushFont(nullptr, 13.5f);
-        list->AddText(ImVec2(bar_at.x + bar_width - ImGui::CalcTextSize(percent).x, bar_at.y + 14 * s), ui::kTextDim, percent);
+        list->AddText(ImVec2(bar_at.x + bar_width - ImGui::CalcTextSize(percent).x, bar_at.y + 14 * s), ui::palette().text_dim, percent);
         ImGui::PopFont();
 
         // The steps' list.
@@ -486,9 +493,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         for (const auto& step : steps) {
             const float line = ImGui::GetTextLineHeight();
             step_icon(list, ImVec2(bar_at.x + 10 * s, y + line / 2), 10 * s, step.state);
-            const ImU32 colour = step.state == StepState::Active                                         ? ui::kTextLit
-                                 : step.state == StepState::Pending || step.state == StepState::Skipped ? ui::kTextDim
-                                                                                                        : ui::kText;
+            const ImU32 colour = step.state == StepState::Active                                         ? ui::palette().text_lit
+                                 : step.state == StepState::Pending || step.state == StepState::Skipped ? ui::palette().text_dim
+                                                                                                        : ui::palette().text;
             list->AddText(ImVec2(bar_at.x + 34 * s, y), colour, step.label.c_str());
             y += line + 13 * s;
         }
@@ -500,7 +507,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (!succeeded) {
                 ImGui::TextColored(ImVec4(0.88f, 0.42f, 0.37f, 1.0f), "%s%s", t.failed, error.c_str());
             } else if (uninstalling) {
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::kTextLit), "%s", t.uninstalled);
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::palette().text_lit), "%s", t.uninstalled);
             }
             if (!note.empty()) {
                 ui::help_text(note.c_str());

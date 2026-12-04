@@ -19,6 +19,8 @@ struct Settings {
     std::array<std::wstring, 6> previous_audio_devices{};
     // The window's and the icon's language: "auto" (Windows' display language), "fr" or "en".
     std::string language = "auto";
+    // The window's colours: "auto" (Windows' app theme), "dark" or "light".
+    std::string theme = "auto";
     // Online updates: installed without asking (when no controller is connected), and the version
     // the user put off with "Later" (not offered again until a newer one).
     bool auto_update = false;
@@ -26,6 +28,7 @@ struct Settings {
 };
 
 [[nodiscard]] bool valid_language(const std::string& language);
+[[nodiscard]] bool valid_theme(const std::string& theme);
 
 [[nodiscard]] std::filesystem::path settings_file();
 [[nodiscard]] Settings load_settings(const std::filesystem::path& file);

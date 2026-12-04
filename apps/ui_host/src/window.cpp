@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cwchar>
 #include <string>
 
 #include "imgui_impl_dx11.h"
@@ -30,6 +31,9 @@ float g_dpi = 1.0f;    // the monitor's scale
 float g_scale = 1.0f;  // with the zoom
 HWND g_window = nullptr;
 WindowOptions g_options;
+
+Theme g_theme = Theme::Dark;
+bool g_theme_dirty = false;  // set_theme() or Windows' theme changed: applied before the next frame
 
 using Clock = std::chrono::steady_clock;
 bool g_keep_drawing = false;     // keep_drawing() during the last frame
@@ -90,13 +94,39 @@ void release_device() {
     }
 }
 
+}  // namespace
+
+// Windows' app theme (Settings > Personalization > Colors): light unless it says dark.
+bool windows_light_theme() {
+    DWORD value = 1, size = sizeof(value);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size);
+    return value != 0;
+}
+
+namespace {
+
+// The palette for the theme asked, and the title bar to match.
+void choose_palette() {
+    const bool light = g_theme == Theme::Light || (g_theme == Theme::Auto && windows_light_theme());
+    ui::current_palette() = light ? &ui::kLightPalette : &ui::kDarkPalette;
+    if (g_window != nullptr) {
+        const BOOL dark = light ? FALSE : TRUE;
+        DwmSetWindowAttribute(g_window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+    }
+}
+
 // Colours and sizes for the current monitor's scale (rebuilt when the window changes monitor).
 void apply_style(float scale) {
     ImGuiStyle style;
-    ImGui::StyleColorsDark(&style);
-    style.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(ui::kPage);
+    if (ui::palette().light) {
+        ImGui::StyleColorsLight(&style);
+    } else {
+        ImGui::StyleColorsDark(&style);
+    }
+    style.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(ui::palette().page);
     style.Colors[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
-    style.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(ui::kText);
+    style.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(ui::palette().text);
     style.WindowPadding = ImVec2(28, 22);
     style.WindowBorderSize = 0;
     style.ChildBorderSize = 0;
@@ -140,6 +170,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                          SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
+        case WM_SETTINGCHANGE:
+            if (lparam != 0 && std::wcscmp(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
+                g_theme_dirty = true;  // Windows' theme changed
+            }
+            break;
         case WM_SYSCOMMAND:
             if ((wparam & 0xFFF0) == SC_KEYMENU) {  // no menu bar: Alt does nothing
                 return 0;
@@ -159,6 +194,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 HWND window() { return g_window; }
 
 void keep_drawing() { g_keep_drawing = true; }
+
+void set_theme(Theme theme) {
+    if (theme != g_theme) {
+        g_theme = theme;
+        g_theme_dirty = true;
+    }
+}
 
 int run(HINSTANCE instance, int show, const WindowOptions& options, const std::function<bool(const Frame&)>& draw) {
     g_options = options;
@@ -199,8 +241,8 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
         MessageBoxW(nullptr, L"Direct3D 11 is not available.", options.title, MB_OK | MB_ICONERROR);
         return 1;
     }
-    const BOOL dark = TRUE;  // the title bar in the window's colours (Windows 10 2004 and later)
-    DwmSetWindowAttribute(g_window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+    choose_palette();  // the title bar in the window's colours (Windows 10 2004 and later)
+    g_theme_dirty = false;
     ShowWindow(g_window, show);
     UpdateWindow(g_window);
 
@@ -249,6 +291,11 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
             continue;
         }
         g_occluded = false;
+        if (g_theme_dirty) {
+            g_theme_dirty = false;
+            choose_palette();
+            apply_style(g_scale);
+        }
         if (g_resize_width != 0 && g_resize_height != 0) {
             release_target();
             g_swap_chain->ResizeBuffers(0, g_resize_width, g_resize_height, DXGI_FORMAT_UNKNOWN, 0);
@@ -274,7 +321,7 @@ int run(HINSTANCE instance, int show, const WindowOptions& options, const std::f
         ImGui::End();
         ImGui::Render();
 
-        const ImVec4 clear = ImGui::ColorConvertU32ToFloat4(ui::kPage);
+        const ImVec4 clear = ImGui::ColorConvertU32ToFloat4(ui::palette().page);
         const float clear_colour[4] = {clear.x, clear.y, clear.z, 1.0f};
         g_context->OMSetRenderTargets(1, &g_target, nullptr);
         g_context->ClearRenderTargetView(g_target, clear_colour);

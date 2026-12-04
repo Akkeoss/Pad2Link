@@ -28,7 +28,7 @@ void open_link(const std::string& url) {
 
 // A download arrow in a rounded square.
 void download_icon(ImDrawList* list, ImVec2 at, float size, float s) {
-    list->AddRectFilled(at, ImVec2(at.x + size, at.y + size), kHover, 10 * s);
+    list->AddRectFilled(at, ImVec2(at.x + size, at.y + size), palette().hover, 10 * s);
     const float cx = at.x + size / 2, k = size / 44.0f;
     const ImU32 colour = IM_COL32(0x7F, 0xAE, 0xEA, 0xFF);
     list->AddLine(ImVec2(cx, at.y + 12 * k), ImVec2(cx, at.y + 27 * k), colour, 2.2f * k);
@@ -55,8 +55,8 @@ void draw_update_dialog(PageContext& c) {
     ImGui::SetNextWindowSize(size);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x / 2, viewport->WorkPos.y + viewport->WorkSize.y / 2),
                             ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(kPage));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(kTrack));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(palette().page));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(palette().track));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(40 * s, 32 * s));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * s);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
@@ -79,7 +79,7 @@ void draw_update_dialog(PageContext& c) {
     ImGui::SetCursorScreenPos(ImVec2(at.x + icon + 16 * s, at.y + 1 * s));
     ImGui::BeginGroup();
     ImGui::PushFont(c.title_font, 24.0f);
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextLit), "%s%s%s", t.update_title, version.c_str(), t.update_title_end);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_lit), "%s%s%s", t.update_title, version.c_str(), t.update_title_end);
     ImGui::PopFont();
     char size_text[32];
     std::snprintf(size_text, sizeof(size_text), "%.1f", static_cast<double>(status.update_size) / (1024.0 * 1024.0));
@@ -88,19 +88,19 @@ void draw_update_dialog(PageContext& c) {
         std::replace(megabytes.begin(), megabytes.end(), '.', ',');
     }
     ImGui::PushFont(nullptr, 15.0f);
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s%s · %s%s", t.update_have, kVersion, megabytes.c_str(),
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s%s · %s%s", t.update_have, kVersion, megabytes.c_str(),
                        t.update_size);
     ImGui::PopFont();
     ImGui::EndGroup();
     ImGui::SetCursorScreenPos(ImVec2(at.x, std::max(ImGui::GetCursorScreenPos().y, at.y + icon) + 18 * s));
 
     // Its notes.
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(kPanel));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(palette().panel));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6 * s);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16 * s, 14 * s));  // not the dialog's wide margins
     ImGui::BeginChild("##notes", ImVec2(0, 160 * s), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders);
     ImGui::PushFont(nullptr, 13.0f);
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.update_news);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", t.update_news);
     ImGui::PopFont();
     ImGui::PushFont(nullptr, 15.5f);
     ImGui::TextWrapped("%s", status.update_notes.empty() ? "-" : status.update_notes.c_str());
@@ -131,14 +131,14 @@ void draw_update_dialog(PageContext& c) {
         const ImVec2 bar = ImGui::GetCursorScreenPos();
         const float width = ImGui::GetContentRegionAvail().x;
         const float fraction = status.update == "ready" ? 1.0f : static_cast<float>(status.update_progress) / 100.0f;
-        list->AddRectFilled(bar, ImVec2(bar.x + width, bar.y + 8 * s), kTrack, 4 * s);
-        list->AddRectFilled(bar, ImVec2(bar.x + width * fraction, bar.y + 8 * s), kLit, 4 * s);
+        list->AddRectFilled(bar, ImVec2(bar.x + width, bar.y + 8 * s), palette().track, 4 * s);
+        list->AddRectFilled(bar, ImVec2(bar.x + width * fraction, bar.y + 8 * s), palette().lit, 4 * s);
         ImGui::Dummy(ImVec2(width, 14 * s));
         ImGui::PushFont(nullptr, 15.5f);
         if (status.update == "ready") {
             help_text(t.update_installing);
         } else {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s%d %%", t.update_downloading, status.update_progress);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s%d %%", t.update_downloading, status.update_progress);
         }
         ImGui::PopFont();
     } else {

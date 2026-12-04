@@ -486,7 +486,8 @@ ipc::Message settings_reply() {
             {"keep_headset_ready", app.settings.keep_headset_ready ? "1" : "0"},
             {"start_with_windows", autostart_enabled() ? "1" : "0"},
             {"auto_update", app.settings.auto_update ? "1" : "0"},
-            {"language", app.settings.language}};
+            {"language", app.settings.language},
+            {"theme", app.settings.theme}};
 }
 
 fs::path local_app_data();
@@ -1117,6 +1118,17 @@ ipc::Message answer(const ipc::Message& request) {
         const auto value = ipc::get(request, "value").value_or("");
         if (name == "language") {
             return apply_language(value) ? settings_reply() : ipc::Message{{"ok", "0"}, {"error", "language must be auto, fr or en"}};
+        }
+        if (name == "theme") {
+            if (!valid_theme(value)) {
+                return {{"ok", "0"}, {"error", "theme must be auto, dark or light"}};
+            }
+            if (app.settings.theme != value) {
+                app.settings.theme = value;
+                save_settings(app.settings_path, app.settings);
+                app.log.write("theme: " + value);
+            }
+            return settings_reply();
         }
         if (value != "0" && value != "1") {
             return {{"ok", "0"}, {"error", "value must be 0 or 1"}};

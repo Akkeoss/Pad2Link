@@ -16,6 +16,14 @@ Settings are saved in `%APPDATA%\Pad2Link\settings.toml`.
 French or English, for Pad2Link's window and its icon's menu. The choice applies at once,
 without restarting.
 
+## Theme
+
+*Default: Windows' theme.*
+
+Dark or light, for Pad2Link's window. With "Windows theme", it follows the mode chosen for apps
+(Settings > Personalization > Colors), even when it changes while the window is open. The
+installer always follows Windows' theme.
+
 ## Sound on the controller when a headset is plugged in
 
 *On by default.*

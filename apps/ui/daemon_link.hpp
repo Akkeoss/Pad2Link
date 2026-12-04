@@ -60,6 +60,7 @@ struct SettingsSnapshot {
     bool keep_headset_ready = false;
     bool start_with_windows = false;
     std::string language;  // auto, fr or en
+    std::string theme;     // auto, dark or light
     bool auto_update = false;
 };
 

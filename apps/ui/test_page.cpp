@@ -59,11 +59,11 @@ std::string motion_text(const std::optional<std::array<float, 3>>& v, int decima
 
 // A row like Steam's lists: the name on the left, the value on the right, lit while pressed.
 void row(ImDrawList* list, ImVec2 at, ImVec2 size, const char* name, const std::string& value, bool lit, float s) {
-    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), lit ? kLit : kHover, 4 * s);
+    list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), lit ? palette().lit : palette().hover, 4 * s);
     const float y = at.y + (size.y - ImGui::GetTextLineHeight()) / 2;
-    list->AddText(ImVec2(at.x + 12 * s, y), lit ? kTextLit : kText, name);
+    list->AddText(ImVec2(at.x + 12 * s, y), lit ? palette().on_lit : palette().text, name);
     const float width = ImGui::CalcTextSize(value.c_str()).x;
-    list->AddText(ImVec2(at.x + size.x - 12 * s - width, y), lit ? kTextLit : kTextDim, value.c_str());
+    list->AddText(ImVec2(at.x + size.x - 12 * s - width, y), lit ? palette().on_lit : palette().text_dim, value.c_str());
 }
 
 }  // namespace
@@ -86,14 +86,14 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
     const ImVec2 pad(9 * s, 3 * s);
     const float shift = (ImGui::GetTextLineHeightWithSpacing() - size.y) / 2;
     list->AddRect(ImVec2(at.x, at.y + shift - pad.y + 2 * s),
-                  ImVec2(at.x + size.x + 2 * pad.x, at.y + shift + size.y + pad.y + 2 * s), kLine, 5 * s, 0, 1.5f * s);
-    list->AddText(ImVec2(at.x + pad.x, at.y + shift + 2 * s), kTextDim, badge);
+                  ImVec2(at.x + size.x + 2 * pad.x, at.y + shift + size.y + pad.y + 2 * s), palette().line, 5 * s, 0, 1.5f * s);
+    list->AddText(ImVec2(at.x + pad.x, at.y + shift + 2 * s), palette().text_dim, badge);
     ImGui::Dummy(ImVec2(size.x + 2 * pad.x, size.y));
     if (status.battery && status.link != "none") {
         char battery[64];
         std::snprintf(battery, sizeof(battery), "%s%d %%%s", t.battery, *status.battery, status.charging ? t.charging : "");
         ImGui::SameLine(0, 18 * s);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", battery);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", battery);
     }
     if (input.fresh && input.hz > 0) {  // the reports' rate and regularity
         char rate[64];
@@ -104,12 +104,12 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
             std::replace(text.begin(), text.end(), '.', ',');
         }
         ImGui::SameLine(0, 18 * s);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", text.c_str());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", text.c_str());
     }
     const char* hint = !status.daemon ? t.no_daemon : status.link == "none" ? t.waiting : !input.fresh ? t.no_input : nullptr;
     if (hint != nullptr) {
         ImGui::SameLine(0, 18 * s);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", hint);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", hint);
     }
     ImGui::Dummy(ImVec2(0, 22 * s));  // the drawing keeps clear of the header
 

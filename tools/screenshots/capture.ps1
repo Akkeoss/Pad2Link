@@ -2,7 +2,7 @@
 # French and in English, into assets/screenshots/<language>/<name>.png.
 #
 # Needs the daemon running with a controller connected (the pages show its state). Each window is
-# started in screenshot mode (PAD2LINK_SCREENSHOT=<page>:<language>): it opens on that page, beside
+# started in screenshot mode (PAD2LINK_SCREENSHOT=<page>:<language>:<theme>): it opens on that page, beside
 # a window already open, with the controller's Bluetooth address and serial
 # number hidden; the installer shows its welcome screen as on a PC without Pad2Link. The capture is
 # the window as Windows draws it, title bar included, without the invisible resize borders.
@@ -14,6 +14,7 @@ param(
     [string]$Apps = (Join-Path $PSScriptRoot "..\..\build\windows-cross-release\apps"),
     [string]$Out = (Join-Path $PSScriptRoot "..\..\assets\screenshots"),
     [string[]]$Languages = @("fr", "en"),
+    [string]$Theme = "dark",  # dark, light or auto (Windows')
     [string[]]$Pages = @("test", "setup", "controller", "audio", "diagnostic", "preferences"),  # the README's
     [int]$TestDelay = 0
 )
@@ -89,9 +90,9 @@ foreach ($language in $Languages) {
     foreach ($page in $Pages) {
         $file = Join-Path $folder "$page.png"
         if ($page -eq "setup") {
-            Capture (Join-Path $Apps "setup\pad2link-setup.exe") "setup:$language" $file 0
+            Capture (Join-Path $Apps "setup\pad2link-setup.exe") "setup:${language}:$Theme" $file 0
         } else {
-            Capture (Join-Path $Apps "ui\pad2link-ui.exe") "${page}:$language" $file ($(if ($page -eq "test") { $TestDelay } else { 0 }))
+            Capture (Join-Path $Apps "ui\pad2link-ui.exe") "${page}:${language}:$Theme" $file ($(if ($page -eq "test") { $TestDelay } else { 0 }))
         }
     }
 }

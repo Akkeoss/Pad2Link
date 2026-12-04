@@ -82,6 +82,7 @@ int cmd_daemon(int argc, char** argv) {
                              "       pad2link-cli daemon settings\n"
                              "       pad2link-cli daemon set auto_audio_switch|keep_headset_ready|start_with_windows|auto_update 0|1\n"
                              "       pad2link-cli daemon set language auto|fr|en\n"
+                             "       pad2link-cli daemon set theme auto|dark|light\n"
                              "       pad2link-cli daemon identify|power_off|rumble_test\n"
                              "       pad2link-cli daemon pair [--force]|pair_cancel   (Nintendo pairing with this PC)\n"
                              "       pad2link-cli daemon fast_link|fast_link_off   (administrator prompt, then restart)\n"

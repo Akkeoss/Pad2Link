@@ -28,7 +28,7 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
     ImDrawList* list = ImGui::GetWindowDrawList();
     const ImVec2 origin = ImGui::GetWindowPos();
     const ImVec2 size = ImGui::GetWindowSize();
-    list->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), ui::kPanel);
+    list->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), ui::palette().panel);
     ImGui::Dummy(ImVec2(0, 6 * s));
     const struct {
         Page page;
@@ -48,23 +48,24 @@ void draw_navigation(Page& page, const ui::Strings& t, float s) {
         }
         const bool current = page == row.page;
         if (current || ImGui::IsItemHovered()) {
-            list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + height), ui::kHover);
+            list->AddRectFilled(at, ImVec2(at.x + size.x, at.y + height), ui::palette().hover);
         }
         if (current) {
-            list->AddRectFilled(at, ImVec2(at.x + 3 * s, at.y + height), ui::kLit);
+            list->AddRectFilled(at, ImVec2(at.x + 3 * s, at.y + height), ui::palette().lit);
         }
         list->AddText(ImVec2(at.x + 22 * s, at.y + (height - ImGui::GetTextLineHeight()) / 2),
-                      current ? ui::kText : ui::kTextDim, row.label);
+                      current ? ui::palette().text : ui::palette().text_dim, row.label);
         ImGui::PopID();
     }
 }
 
-// PAD2LINK_SCREENSHOT=<page>[:fr|:en] (tools/screenshots/capture.ps1): the window opens on that
-// page, in that language, with the controller's address and serial number hidden, beside the
-// window that may already be open.
+// PAD2LINK_SCREENSHOT=<page>[:fr|:en[:dark|:light]] (tools/screenshots/capture.ps1): the window
+// opens on that page, in that language and theme, with the controller's address and serial number
+// hidden, beside the window that may already be open.
 struct Screenshot {
     Page page = Page::Controller;
     std::string language;  // empty: the daemon's
+    std::string theme;     // empty: the daemon's
 };
 
 std::optional<Screenshot> screenshot_mode() {
@@ -77,6 +78,10 @@ std::optional<Screenshot> screenshot_mode() {
     if (const auto colon = text.find(':'); colon != std::string::npos) {
         shot.language = text.substr(colon + 1);
         text.resize(colon);
+        if (const auto second = shot.language.find(':'); second != std::string::npos) {
+            shot.theme = shot.language.substr(second + 1);
+            shot.language.resize(second);
+        }
     }
     const std::pair<const char*, Page> pages[] = {{"controller", Page::Controller}, {"test", Page::Test},
                                                   {"audio", Page::Audio},           {"diagnostic", Page::Diagnostic},
@@ -127,6 +132,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             error.clear();
         }
         // The language the daemon keeps (Windows' until it answers).
+        const std::string theme = shot && !shot->theme.empty() ? shot->theme : link.settings().theme;
+        pad2link::ui_host::set_theme(theme == "light"  ? pad2link::ui_host::Theme::Light
+                                     : theme == "dark" ? pad2link::ui_host::Theme::Dark
+                                                       : pad2link::ui_host::Theme::Auto);  // auto, or not known yet
         const auto language = shot && !shot->language.empty() ? shot->language : link.settings().language;
         const bool french = language == "fr" || (language != "en" && windows_french);
         const ui::Strings& text = french ? ui::kFrench : ui::kEnglish;

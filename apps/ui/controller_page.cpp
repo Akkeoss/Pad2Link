@@ -51,7 +51,7 @@ void draw_pairing(PageContext& c, const StatusSnapshot& status) {
     if (status.link == "usb") {
         help_text(t.pairing_usb);
     } else if (status.pairing == "waiting") {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.pairing_waiting);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s", t.pairing_waiting);
         if (button(t.cancel)) {
             c.link.send("pair_cancel");
         }
@@ -60,7 +60,7 @@ void draw_pairing(PageContext& c, const StatusSnapshot& status) {
         help_text(t.pairing_this_pc);
     } else {
         if (status.pairing == "failed" || status.pairing == "expired") {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s",
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s",
                                status.pairing == "failed" ? t.pairing_failed : t.pairing_expired);
         }
         if (button(t.pair)) {
@@ -84,20 +84,20 @@ void draw_fast_link(PageContext& c, const StatusSnapshot& status) {
     ImGui::TextUnformatted(t.fast_link);
     const std::string& state = status.fast_link;
     if (state == "working") {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.fast_link_working);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s", t.fast_link_working);
     } else if (state == "active") {
         help_text(t.fast_link_active);
         if (button(t.fast_link_disable)) {
             c.link.send("fast_link_off");
         }
     } else if (state == "restart" || state == "removed" || state == "applying") {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s",
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s",
                            state == "restart" ? t.fast_link_restart : state == "removed" ? t.fast_link_removed
                                                                                           : t.fast_link_applying);
     } else {  // available, outdated
         const bool outdated = state == "outdated";
         if (outdated) {
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kLit), "%s", t.fast_link_outdated);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().lit), "%s", t.fast_link_outdated);
         }
         if (button(outdated ? t.fast_link_update : t.fast_link_enable)) {
             c.link.send("fast_link");
@@ -141,7 +141,7 @@ void draw_controller_page(PageContext& c) {
     const auto row = [&](const char* label, const std::string& value) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", label);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", label);
         ImGui::TableSetColumnIndex(1);
         ImGui::TextUnformatted(value.empty() ? t.unknown : value.c_str());
     };
@@ -164,7 +164,7 @@ void draw_controller_page(PageContext& c) {
         // The serial number, hidden until asked.
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTextDim), "%s", t.info_serial);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(palette().text_dim), "%s", t.info_serial);
         ImGui::TableSetColumnIndex(1);
         if (status.serial.empty()) {
             ImGui::TextUnformatted(t.unknown);
@@ -173,7 +173,7 @@ void draw_controller_page(PageContext& c) {
         } else {
             ImGui::TextUnformatted(show_serial ? status.serial.c_str() : masked(status.serial).c_str());
             ImGui::SameLine(0, 14 * s);
-            ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(kLit));
+            ImGui::PushStyleColor(ImGuiCol_TextLink, ImGui::ColorConvertU32ToFloat4(palette().lit));
             if (ImGui::TextLink(show_serial ? t.hide : t.show)) {
                 show_serial = !show_serial;
             }

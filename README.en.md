@@ -80,8 +80,8 @@ DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
   <tr>
     <td><b>Diagnostics</b>: link, latency, virtual controller; to copy into a problem
     report.</td>
-    <td><b>Preferences</b>: language, audio switch, start with Windows, automatic updates.
-    Explained in <a href="docs/OPTIONS.en.md">docs/OPTIONS.en.md</a>.</td>
+    <td><b>Preferences</b>: language, light or dark theme, audio switch, start with Windows,
+    automatic updates. Explained in <a href="docs/OPTIONS.en.md">docs/OPTIONS.en.md</a>.</td>
   </tr>
 </table>
 

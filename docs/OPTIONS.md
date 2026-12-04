@@ -16,6 +16,14 @@ Les réglages sont enregistrés dans `%APPDATA%\Pad2Link\settings.toml`.
 Français ou anglais, pour la fenêtre de Pad2Link et le menu de son icône. Le choix s'applique
 aussitôt, sans redémarrer.
 
+## Thème
+
+*Par défaut : le thème de Windows.*
+
+Sombre ou clair, pour la fenêtre de Pad2Link. Avec « Thème de Windows », elle suit le mode choisi
+pour les applications (Paramètres > Personnalisation > Couleurs), même s'il change pendant qu'elle
+est ouverte. L'installeur suit toujours le thème de Windows.
+
 ## Son sur la manette quand un casque y est branché
 
 *Activée par défaut.*

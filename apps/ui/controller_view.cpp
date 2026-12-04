@@ -9,6 +9,7 @@
 
 #include "nanosvg.h"
 #include "pad2link/protocol/report.hpp"
+#include "pad2link/ui_host/palette.hpp"
 
 namespace pad2link::ui {
 
@@ -17,9 +18,17 @@ namespace {
 namespace button = protocol::button;
 
 constexpr int kDrawingResource = 200;  // drawing.rc
-constexpr ImU32 kPage = IM_COL32(0x0D, 0x13, 0x1B, 0xFF);
-constexpr ImU32 kLit = IM_COL32(0x3A, 0x7B, 0xD5, 0xFF);
-constexpr ImU32 kLitGlyph = IM_COL32(0xF2, 0xF5, 0xF9, 0xFF);
+// The drawing's own colours (the dark theme's), turned into the current palette's when drawn.
+constexpr ImU32 kSvgPage = IM_COL32(0x0D, 0x13, 0x1B, 0xFF);
+constexpr ImU32 kSvgInk = IM_COL32(0xE2, 0xE6, 0xEA, 0xFF);
+constexpr ImU32 kSvgLine = IM_COL32(0x67, 0x70, 0x7B, 0xFF);
+constexpr ImU32 kLitGlyph = IM_COL32(0xF2, 0xF5, 0xF9, 0xFF);  // on the accent, in both themes
+
+ImU32 themed(ImU32 c) {
+    const ImU32 opaque = c | IM_COL32_A_MASK;
+    const ImU32 to = opaque == kSvgPage ? palette().page : opaque == kSvgInk ? palette().ink : opaque == kSvgLine ? palette().line : c;
+    return (to & ~IM_COL32_A_MASK) | (c & IM_COL32_A_MASK);
+}
 
 struct Lit {
     const char* id;
@@ -92,7 +101,7 @@ bool ControllerView::load(std::string& error) {
         if (s->fill.type == NSVG_PAINT_COLOR) {
             shape.fill = true;
             shape.fill_colour = colour(s->fill.color, s->opacity);
-            shape.background_fill = (shape.fill_colour | IM_COL32_A_MASK) == kPage;
+            shape.background_fill = (shape.fill_colour | IM_COL32_A_MASK) == kSvgPage;
         }
         if (s->stroke.type == NSVG_PAINT_COLOR && s->strokeWidth > 0) {
             shape.stroke_colour = colour(s->stroke.color, s->opacity);
@@ -178,7 +187,7 @@ void ControllerView::draw(ImDrawList* list, ImVec2 origin, float width, const Co
         // even-odd holes are painted back.
         const bool detail = !shape.part.empty() && shape.part != "glyph";
         if (shape.fill && (!shape.background_fill || lit || detail) && shape.part != "glyph") {
-            const ImU32 fill = lit ? kLit : shape.fill_colour;
+            const ImU32 fill = lit ? palette().lit : themed(shape.fill_colour);
             float largest = 0;
             for (const auto& path : shape.paths) {
                 if (std::fabs(path.area) > std::fabs(largest)) {
@@ -192,7 +201,7 @@ void ControllerView::draw(ImDrawList* list, ImVec2 origin, float width, const Co
                         continue;
                     }
                     place_clockwise(path);
-                    list->AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), hole ? kPage : fill);
+                    list->AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), hole ? palette().page : fill);
                 }
             }
         }
@@ -201,12 +210,12 @@ void ControllerView::draw(ImDrawList* list, ImVec2 origin, float width, const Co
                 if (path.points.size() >= 3) {
                     place_clockwise(path);
                     list->AddConcavePolyFilled(points.data(), static_cast<int>(points.size()),
-                                               lit ? kLitGlyph : shape.fill_colour);
+                                               lit ? kLitGlyph : themed(shape.fill_colour));
                 }
             }
         }
         if (shape.stroke_width > 0) {
-            const ImU32 stroke = lit && shape.part == "glyph" ? kLitGlyph : shape.stroke_colour;
+            const ImU32 stroke = lit && shape.part == "glyph" ? kLitGlyph : themed(shape.stroke_colour);
             for (const auto& path : shape.paths) {
                 if (path.points.size() < 2) {
                     continue;
