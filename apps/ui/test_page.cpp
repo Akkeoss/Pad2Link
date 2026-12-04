@@ -6,6 +6,9 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <deque>
+#include <utility>
+#include <vector>
 #include <string>
 
 #include "controller_view.hpp"
@@ -132,7 +135,24 @@ void draw_test_page(PageContext& c, const ControllerView& view) {
         state.rx = stick_value(input.rx, status.right_stick, false);
         state.ry = stick_value(input.ry, status.right_stick, true);
     }
-    view.draw(list, ImVec2(origin.x + (avail.x - width) / 2, origin.y), width, state);
+    const ImVec2 drawing(origin.x + (avail.x - width) / 2, origin.y);
+    view.draw(list, drawing, width, state);
+    // The sticks' trails: their positions over the last second.
+    static std::deque<std::pair<double, std::array<ImVec2, 2>>> history;
+    const double now = ImGui::GetTime();
+    if (input.fresh) {
+        history.push_back({now, {ImVec2(state.lx, state.ly), ImVec2(state.rx, state.ry)}});
+    }
+    while (!history.empty() && now - history.front().first > 1.0) {
+        history.pop_front();
+    }
+    for (int stick = 0; stick < 2; ++stick) {
+        std::vector<ImVec2> positions;
+        for (const auto& entry : history) {
+            positions.push_back(entry.second[static_cast<std::size_t>(stick)]);
+        }
+        view.draw_trail(list, drawing, width, stick + 1, positions);
+    }
     ImGui::Dummy(ImVec2(avail.x, width * natural.y / natural.x + 12 * s));
 
     // Two columns, one per side of the controller.

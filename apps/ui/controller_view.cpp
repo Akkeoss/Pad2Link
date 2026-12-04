@@ -122,6 +122,8 @@ bool ControllerView::load(std::string& error) {
                 shape.stick = shape.base == "stick_l" ? 1 : 2;
             } else if (shape.part == "well") {
                 well_radius = radius;
+                well_centres_[shape.base == "stick_l" ? 0 : 1] =
+                    ImVec2((s->bounds[0] + s->bounds[2]) / 2, (s->bounds[1] + s->bounds[3]) / 2);
             }
         }
         for (NSVGpath* p = s->paths; p != nullptr; p = p->next) {
@@ -151,6 +153,7 @@ bool ControllerView::load(std::string& error) {
     }
     // The cap travels inside its well, like the real stick.
     stick_travel_ = std::max(0.0f, well_radius - cap_radius * 0.55f);
+    well_radius_ = well_radius;
     return true;
 }
 
@@ -226,6 +229,25 @@ void ControllerView::draw(ImDrawList* list, ImVec2 origin, float width, const Co
                                   std::max(1.0f, shape.stroke_width * scale));
             }
         }
+    }
+}
+
+void ControllerView::draw_trail(ImDrawList* list, ImVec2 origin, float width, int stick,
+                                const std::vector<ImVec2>& positions) const {
+    if (size_.x <= 0 || positions.size() < 2 || (stick != 1 && stick != 2)) {
+        return;
+    }
+    const float scale = width / size_.x;
+    const ImVec2 centre = well_centres_[stick - 1];
+    const float reach = well_radius_ * 0.92f;  // inside the ring's line
+    const auto at = [&](ImVec2 p) {
+        return ImVec2(origin.x + (centre.x + p.x * reach) * scale, origin.y + (centre.y - p.y * reach) * scale);
+    };
+    const ImVec4 lit = ImGui::ColorConvertU32ToFloat4(palette().lit);
+    for (std::size_t i = 1; i < positions.size(); ++i) {
+        const float age = static_cast<float>(i) / static_cast<float>(positions.size() - 1);  // 0 oldest, 1 newest
+        list->AddLine(at(positions[i - 1]), at(positions[i]),
+                      ImGui::ColorConvertFloat4ToU32(ImVec4(lit.x, lit.y, lit.z, 0.85f * age)), std::max(1.5f, 2.2f * scale));
     }
 }
 

@@ -26,6 +26,9 @@ public:
 
     // Draws the controller scaled into `width` pixels from `origin` (top-left).
     void draw(ImDrawList* list, ImVec2 origin, float width, const ControllerInput& input) const;
+    // A stick's recent positions (1 left, 2 right; -1..1, up positive, oldest first) as a line that
+    // fades with age, across its well (full deflection on the outer ring), over draw()'s drawing.
+    void draw_trail(ImDrawList* list, ImVec2 origin, float width, int stick, const std::vector<ImVec2>& positions) const;
 
 private:
     struct Path {
@@ -50,6 +53,8 @@ private:
     std::vector<Shape> shapes_;
     ImVec2 size_{};
     float stick_travel_ = 0;  // natural units, full deflection
+    ImVec2 well_centres_[2]{};  // the sticks' wells, natural units
+    float well_radius_ = 0;
 };
 
 }  // namespace pad2link::ui
