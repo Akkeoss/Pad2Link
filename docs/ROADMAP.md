@@ -44,8 +44,6 @@
   gyroscope compensée par logiciel, sans rien écrire dans la manette.
 - **Paquet winget** : `winget install Pad2Link`, depuis le gestionnaire de paquets de Windows (il
   faudra une installation silencieuse dans l'installeur).
-- Signer l'installeur et les exécutables (SignPath Foundation, gratuit pour les projets libres),
-  pour que SmartScreen ne les signale plus.
 
 ## Plus tard
 
@@ -61,6 +59,10 @@
   entièrement gratuit. La seule voie gratuite connue, OSSign, qui faisait signer les pilotes de
   certains projets libres, a suspendu ses candidatures. usbip-win2, un logiciel libre déjà signé
   par Microsoft, reste la base ; le mode manette Xbox passera aussi par lui.
+- **Signer l'installeur et les exécutables.** Un certificat de signature est payant, et la voie
+  gratuite pour les projets libres (SignPath Foundation) demande des démarches trop lourdes pour le
+  projet. Windows SmartScreen peut donc avertir au lancement de l'installeur : « Informations
+  complémentaires », puis « Exécuter quand même ».
 
 ## Limites connues
 

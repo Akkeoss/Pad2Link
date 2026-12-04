@@ -45,7 +45,7 @@ DirectInput, SDL games and Steam see it as it is, with its GL, GR and C buttons.
 3. Restart Windows when the installer asks for it.
 
 > [!NOTE]
-> The installer is not signed yet: Windows SmartScreen may show "Windows protected your PC". Click
+> The installer is not signed: Windows SmartScreen may show "Windows protected your PC". Click
 > **More info**, then **Run anyway**.
 
 <p align="center"><img src="assets/screenshots/en/setup.png" alt="Pad2Link's installer: the logo, the Install button and the Start with Windows box" width="440"></p>

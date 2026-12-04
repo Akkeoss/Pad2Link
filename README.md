@@ -46,7 +46,7 @@ jeux SDL et Steam la voient telle qu'elle est, avec ses boutons GL, GR et C.
 3. Redémarre Windows quand l'installeur te le demande.
 
 > [!NOTE]
-> L'installeur n'est pas encore signé : Windows SmartScreen peut afficher « Windows a protégé votre
+> L'installeur n'est pas signé : Windows SmartScreen peut afficher « Windows a protégé votre
 > ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**.
 
 <p align="center"><img src="assets/screenshots/fr/setup.png" alt="L'installeur de Pad2Link : le logo, le bouton Installer et la case Démarrer avec Windows" width="440"></p>
