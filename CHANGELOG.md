@@ -1,15 +1,38 @@
 # Journal des versions / Changelog
 
-Une section par version, en français puis en anglais. Le texte d'une section devient les notes de
-la release sur GitHub et s'affiche tel quel dans la fenêtre de mise à jour de Pad2Link : du texte
-simple, des listes avec « - », pas de titres ni de liens dans une section. `tools/release.sh`
-refuse une version sans sa section (voir [docs/RELEASE.md](docs/RELEASE.md)).
+Une section par version : une ligne « FR » puis le texte en français, une ligne « EN » puis le
+texte en anglais. Le texte d'une section devient les notes de la release sur GitHub et s'affiche
+tel quel dans la fenêtre de mise à jour de Pad2Link : du texte simple, des listes avec « - », pas
+de titres ni de liens dans une section. `tools/release.sh` refuse une version sans sa section (voir
+[docs/RELEASE.md](docs/RELEASE.md)).
 
-One section per version, in French then English. A section's text becomes the release notes on
-GitHub and is shown as is in Pad2Link's update dialog: plain text, "-" lists, no headings or links
-inside a section.
+One section per version: an "FR" line then the French text, an "EN" line then the English text.
+A section's text becomes the release notes on GitHub and is shown as is in Pad2Link's update
+dialog: plain text, "-" lists, no headings or links inside a section.
+
+## 1.0.1 (2026-12-04)
+
+FR
+
+Une version d'entretien, plus légère et plus économe.
+
+- La fenêtre ne se redessine plus que quand quelque chose change : presque plus de processeur utilisé quand elle reste ouverte.
+- Des programmes plus légers, et la désinstallation ne garde plus qu'un petit fichier de 2 Mo au lieu d'une copie complète de l'installeur.
+- En cas de plantage, Pad2Link écrit un fichier de diagnostic dans le dossier des journaux, pour aider à trouver la cause.
+- Première version compilée et publiée directement par GitHub.
+
+EN
+
+A maintenance release, lighter and thriftier.
+
+- The window only redraws when something changes: almost no processor time while it stays open.
+- Lighter programs, and the uninstallation now keeps a small 2 MB file instead of a whole copy of the installer.
+- If it crashes, Pad2Link writes a diagnostic file into the log folder, to help find the cause.
+- First version built and published by GitHub itself.
 
 ## 1.0.0 (2026-11-28)
+
+FR
 
 Première version publique. Pad2Link rend la manette Pro de la Nintendo Switch 2 compatible avec Windows, en Bluetooth comme en USB : boutons, gyroscope, vibrations, casque et micro.
 
@@ -20,6 +43,8 @@ Première version publique. Pad2Link rend la manette Pro de la Nintendo Switch 2
 - Des mises à jour en ligne vérifiées (SHA-256), en un clic ou automatiques.
 
 L'installeur n'est pas encore signé : si Windows SmartScreen avertit, clique sur « Informations complémentaires », puis « Exécuter quand même ».
+
+EN
 
 First public release. Pad2Link brings the Nintendo Switch 2 Pro Controller to Windows, over Bluetooth or USB: buttons, gyro, rumble, headset and microphone.
 

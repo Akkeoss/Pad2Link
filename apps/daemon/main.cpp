@@ -242,7 +242,7 @@ std::optional<int> battery_percent(const View& v) {
 
 bool charging(const View& v) { return v.power && v.power->charging; }
 
-// "Pad2Link 1.0.0"
+// "Pad2Link 1.0.1"
 std::wstring product_line() {
     const std::string version = pad2link::kVersion;
     return std::wstring(app.text->app) + L" " + std::wstring(version.begin(), version.end());
